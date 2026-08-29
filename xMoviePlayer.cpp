@@ -17,18 +17,58 @@
 #include "xPlayerConfiguration.h"
 #include "xPlayerDatabase.h"
 
-#include <QAudioOutput>
-#include <QAudioDevice>
-#include <QMediaDevices>
-#include <QMediaMetaData>
+#include <QOpenGLContext>
 #include <QEvent>
 #include <QMouseEvent>
 #include <QCheckBox>
 #include <QTimer>
 #include <QDebug>
+#include <clocale>
 #include <cmath>
 
-#include <vlc/vlc.h>
+#include <mpv/client.h>
+#include <mpv/render_gl.h>
+
+namespace {
+// Reply user data used to distinguish our asynchronous commands in the event queue.
+constexpr uint64_t MovieCommandReply = 1;
+// Observe IDs for the properties we are interested in.
+constexpr uint64_t MoviePropertyTimePos = 1;
+constexpr uint64_t MoviePropertyDuration = 2;
+
+/**
+ * Resolve an OpenGL entry point for libmpv out of the widget's OpenGL context.
+ */
+void* moviePlayerProcAddress(void* context, const char* name) {
+    Q_UNUSED(context)
+    auto glContext = QOpenGLContext::currentContext();
+    if (glContext == nullptr) {
+        return nullptr;
+    }
+    return reinterpret_cast<void*>(glContext->getProcAddress(QByteArray(name)));
+}
+
+/**
+ * Called by libmpv (from an arbitrary thread) whenever events are pending.
+ */
+void moviePlayerWakeup(void* context) {
+    QMetaObject::invokeMethod(static_cast<xMoviePlayer*>(context), "processMpvEvents", Qt::QueuedConnection);
+}
+
+/**
+ * Called by libmpv (from an arbitrary thread) whenever a new frame should be rendered.
+ */
+void moviePlayerRenderUpdate(void* context) {
+    QMetaObject::invokeMethod(static_cast<xMoviePlayer*>(context), "updateVideoFrame", Qt::QueuedConnection);
+}
+
+/**
+ * Convert a position in seconds as used by libmpv into milliseconds.
+ */
+qint64 moviePlayerToMilliseconds(double seconds) {
+    return static_cast<qint64>(std::llround(seconds * 1000.0));
+}
+}
 
 std::list<std::pair<QString,xMoviePlayer::AspectRatio>> xMoviePlayer::supportedAspectRatio() {
     return {
@@ -39,39 +79,71 @@ std::list<std::pair<QString,xMoviePlayer::AspectRatio>> xMoviePlayer::supportedA
 }
 
 xMoviePlayer::xMoviePlayer(QWidget *parent):
-        QVideoWidget(parent),
+        QOpenGLWidget(parent),
+        moviePlayer(nullptr),
+        moviePlayerRender(nullptr),
         moviePlayerState(xMoviePlayer::StopState),
         movieMediaLength(0),
         movieMediaChapter(0),
+        movieMediaAspectRatio(xMoviePlayer::RatioKeep),
         movieMediaFullWindow(false),
-        movieTickConnected(false),
+        movieMediaPosition(0),
         movieCurrentPosition(0),
         movieCurrentPlayed(0),
         moviePlayed(-1),
         movieCurrentSkip(false),
         moviePlayedRecorded(false) {
 
+    // The video output needs to receive the key events of the movie view.
+    setFocusPolicy(Qt::StrongFocus);
     // Setup pulseAudio controls.
     pulseAudioControls = xPlayerPulseAudioControls::controls();
-    moviePlayer = new QMediaPlayer();
-    // Configure the audio device.
-    audioOutput = new QAudioOutput();
-    audioOutput->setMuted(false);
-    audioOutput->setVolume(1.0);
-    // Connect Video and Audio to movie player.
-    moviePlayer->setVideoOutput(this);
-    moviePlayer->setAudioOutput(audioOutput);
-
+    // libmpv refuses to be created if the numeric locale is not "C". QApplication sets the locale
+    // from the environment, so this has to be reverted here (after QApplication has been created).
+    // xPlay does not rely on the locale of the C numeric formatting anywhere else.
+    std::setlocale(LC_NUMERIC, "C");
     // Setup the media player.
-    connect(moviePlayer, &QMediaPlayer::positionChanged, this, &xMoviePlayer::updatedPosition);
-    connect(moviePlayer, &QMediaPlayer::durationChanged, [=](qint64 totalTime) {
-        movieMediaLength = totalTime;
-        qDebug() << "xMoviePlayer: totalTime: " << totalTime;
-        emit currentMovieLength(totalTime);
-    });
-    connect(moviePlayer, &QMediaPlayer::metaDataChanged, this, &xMoviePlayer::availableAudioChannels);
-    connect(moviePlayer, &QMediaPlayer::metaDataChanged, this, &xMoviePlayer::availableSubtitles);
-    connect(moviePlayer, &QMediaPlayer::mediaStatusChanged, this, &xMoviePlayer::updatedMediaStatus);
+    moviePlayer = mpv_create();
+    if (moviePlayer == nullptr) {
+        qCritical() << "xMoviePlayer: unable to create the mpv instance.";
+        reportError(tr("Unable to create the movie player."));
+        return;
+    }
+    // Render into our own OpenGL widget instead of letting mpv create a window.
+    mpv_set_option_string(moviePlayer, "vo", "libmpv");
+    // We are not a general purpose player. Do not pick up any user configuration or bindings.
+    mpv_set_option_string(moviePlayer, "config", "no");
+    mpv_set_option_string(moviePlayer, "terminal", "no");
+    mpv_set_option_string(moviePlayer, "osc", "no");
+    mpv_set_option_string(moviePlayer, "osd-level", "0");
+    mpv_set_option_string(moviePlayer, "input-default-bindings", "no");
+    mpv_set_option_string(moviePlayer, "input-vo-keyboard", "no");
+    // Stay alive in between movies and signal the end of a movie instead of pausing on the last frame.
+    mpv_set_option_string(moviePlayer, "idle", "yes");
+    mpv_set_option_string(moviePlayer, "keep-open", "no");
+    // Do not visualize audio only files.
+    mpv_set_option_string(moviePlayer, "audio-display", "no");
+    mpv_set_option_string(moviePlayer, "hwdec", "auto-safe");
+    // The volume is controlled through the pulseaudio sink. Keep the stream itself at full volume.
+    mpv_set_option_string(moviePlayer, "ao", "pulse");
+    mpv_set_option_string(moviePlayer, "volume", "100");
+    auto initialized = mpv_initialize(moviePlayer);
+    if (initialized < 0) {
+        qCritical() << "xMoviePlayer: unable to initialize mpv: " << mpv_error_string(initialized);
+        reportError(tr("Unable to initialize the movie player: %1").arg(mpv_error_string(initialized)));
+        mpv_destroy(moviePlayer);
+        moviePlayer = nullptr;
+        return;
+    }
+    // Observe the properties driving the position and length of the current movie.
+    mpv_observe_property(moviePlayer, MoviePropertyTimePos, "time-pos", MPV_FORMAT_DOUBLE);
+    mpv_observe_property(moviePlayer, MoviePropertyDuration, "duration", MPV_FORMAT_DOUBLE);
+    // Route the diagnostics of libmpv into the log of xPlay.
+    mpv_request_log_messages(moviePlayer, "info");
+    qDebug() << "xMoviePlayer: using " << mpvStringProperty("mpv-version")
+             << " with " << mpvStringProperty("ffmpeg-version");
+    mpv_set_wakeup_callback(moviePlayer, moviePlayerWakeup, this);
+    applyAspectRatio();
 
     // Connect to configuration.
     connect(xPlayerConfiguration::configuration(), &xPlayerConfiguration::updatedMovieDefaultAudioLanguage,
@@ -85,7 +157,97 @@ xMoviePlayer::xMoviePlayer(QWidget *parent):
     });
 }
 
-xMoviePlayer::~xMoviePlayer() noexcept = default;
+xMoviePlayer::~xMoviePlayer() noexcept {
+    if (moviePlayer != nullptr) {
+        mpv_set_wakeup_callback(moviePlayer, nullptr, nullptr);
+    }
+    releaseRenderContext();
+    if (moviePlayer != nullptr) {
+        mpv_terminate_destroy(moviePlayer);
+        moviePlayer = nullptr;
+    }
+}
+
+void xMoviePlayer::initializeGL() {
+    initializeOpenGLFunctions();
+    if ((moviePlayer == nullptr) || (moviePlayerRender != nullptr)) {
+        return;
+    }
+    // The full window mode reparents the video output which may recreate the OpenGL context.
+    // Tear the render context down before the OpenGL context it is bound to disappears.
+    connect(context(), &QOpenGLContext::aboutToBeDestroyed, this, &xMoviePlayer::releaseRenderContext,
+        static_cast<Qt::ConnectionType>(Qt::DirectConnection | Qt::UniqueConnection));
+
+    mpv_opengl_init_params glInitParams { moviePlayerProcAddress, nullptr };
+    mpv_render_param renderParams[] {
+        { MPV_RENDER_PARAM_API_TYPE, const_cast<char*>(MPV_RENDER_API_TYPE_OPENGL) },
+        { MPV_RENDER_PARAM_OPENGL_INIT_PARAMS, &glInitParams },
+        { MPV_RENDER_PARAM_INVALID, nullptr }
+    };
+    auto created = mpv_render_context_create(&moviePlayerRender, moviePlayer, renderParams);
+    if (created < 0) {
+        moviePlayerRender = nullptr;
+        qCritical() << "xMoviePlayer: unable to create the mpv render context: " << mpv_error_string(created);
+        emit moviePlayerError(tr("Unable to initialize the video output: %1").arg(mpv_error_string(created)));
+        // Fall through and play the movie without video rather than not playing it at all.
+    } else {
+        mpv_render_context_set_update_callback(moviePlayerRender, moviePlayerRenderUpdate, this);
+    }
+    // Play the movie that has been selected before the video output was ready.
+    if (!moviePendingPath.isEmpty()) {
+        loadMovieFile(moviePendingPath);
+    }
+}
+
+void xMoviePlayer::releaseRenderContext() {
+    if (moviePlayerRender == nullptr) {
+        return;
+    }
+    // The render context must be freed with the OpenGL context it was created for being current.
+    mpv_render_context_set_update_callback(moviePlayerRender, nullptr, nullptr);
+    auto renderContext = moviePlayerRender;
+    moviePlayerRender = nullptr;
+    if (QOpenGLContext::currentContext() == context()) {
+        mpv_render_context_free(renderContext);
+    } else {
+        makeCurrent();
+        mpv_render_context_free(renderContext);
+        doneCurrent();
+    }
+}
+
+void xMoviePlayer::paintGL() {
+    if (moviePlayerRender == nullptr) {
+        glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+        glClear(GL_COLOR_BUFFER_BIT);
+        return;
+    }
+    auto pixelRatio = devicePixelRatioF();
+    mpv_opengl_fbo movieFbo {
+        static_cast<int>(defaultFramebufferObject()),
+        static_cast<int>(std::lround(width() * pixelRatio)),
+        static_cast<int>(std::lround(height() * pixelRatio)),
+        0
+    };
+    // Qt renders into a framebuffer with an inverted y-axis.
+    int movieFlipY { 1 };
+    mpv_render_param renderParams[] {
+        { MPV_RENDER_PARAM_OPENGL_FBO, &movieFbo },
+        { MPV_RENDER_PARAM_FLIP_Y, &movieFlipY },
+        { MPV_RENDER_PARAM_INVALID, nullptr }
+    };
+    mpv_render_context_render(moviePlayerRender, renderParams);
+}
+
+void xMoviePlayer::updateVideoFrame() {
+    if (moviePlayerRender == nullptr) {
+        return;
+    }
+    // Only repaint if mpv actually has a new frame for us.
+    if (mpv_render_context_update(moviePlayerRender) & MPV_RENDER_UPDATE_FRAME) {
+        update();
+    }
+}
 
 void xMoviePlayer::setFullWindowMode(bool enabled) {
     if (movieMediaFullWindow != enabled) {
@@ -100,12 +262,12 @@ bool xMoviePlayer::getFullWindowMode() const {
 
 void xMoviePlayer::setMuted(bool mute) {
     // Mute/unmute the stream and the pulseaudio sink
-    audioOutput->setMuted(mute);
+    mpvSetFlag("mute", mute);
     pulseAudioControls->setMuted(mute);
 }
 
 bool xMoviePlayer::isMuted() const {
-    return audioOutput->isMuted();
+    return mpvFlagProperty("mute");
 }
 
 void xMoviePlayer::setVolume(int vol) {
@@ -119,13 +281,12 @@ int xMoviePlayer::getVolume() const {
 
 void xMoviePlayer::playPause() {
     // Pause if the media player is in playing state, resume play.
-    if (moviePlayer->playbackState() == QMediaPlayer::PlaybackState::PlayingState) {
-        moviePlayer->pause();
+    if (moviePlayerState == State::PlayingState) {
+        mpvSetFlag("pause", true);
         moviePlayerState = State::PauseState;
     } else {
-        moviePlayer->play();
+        mpvSetFlag("pause", false);
         moviePlayerState = State::PlayingState;
-        applyAudioFix();
     }
     emit currentState(moviePlayerState);
 }
@@ -134,9 +295,8 @@ void xMoviePlayer::playChapter(int chapter) {
     if ((chapter >= 0) && (chapter < movieMediaChapterBegin.count())) {
         qDebug() << "xMoviePlayer: playChapter:: " << chapter;
         seek(movieMediaChapterBegin[chapter]);
-        moviePlayer->play();
+        mpvSetFlag("pause", false);
         movieCurrentSkip = true;
-        applyAudioFix();
         emit currentState(moviePlayerState = State::PlayingState);
     }
     updateCurrentChapter();
@@ -147,10 +307,9 @@ void xMoviePlayer::previousChapter() {
     if (movieMediaChapter > 0) {
         --movieMediaChapter;
         qDebug() << "xMoviePlayer: previousChapter:: " << movieMediaChapter;
-        moviePlayer->setPosition(movieMediaChapterBegin[movieMediaChapter]);
-        moviePlayer->play();
+        seek(movieMediaChapterBegin[movieMediaChapter]);
+        mpvSetFlag("pause", false);
         movieCurrentSkip = true;
-        applyAudioFix();
         emit currentState(moviePlayerState = State::PlayingState);
     }
     updateCurrentChapter();
@@ -161,39 +320,44 @@ void xMoviePlayer::nextChapter() {
     if (movieMediaChapter < movieMediaChapterBegin.size() - 1 ) {
         ++movieMediaChapter;
         qDebug() << "xMoviePlayer: nextChapter:: " << movieMediaChapter;
-        moviePlayer->setPosition(movieMediaChapterBegin[movieMediaChapter]);
-        moviePlayer->play();
+        seek(movieMediaChapterBegin[movieMediaChapter]);
+        mpvSetFlag("pause", false);
         movieCurrentSkip = true;
-        applyAudioFix();
         emit currentState(moviePlayerState = State::PlayingState);
     }
     updateCurrentChapter();
 }
 
 void xMoviePlayer::seek(qint64 position) {
+    // Seeking is only possible once the movie has been loaded. Repopulating the chapter box
+    // triggers a seek to the first chapter while the movie is still being opened.
+    if (!movieFileLoaded) {
+        qDebug() << "xMoviePlayer: ignoring seek before the movie has been loaded: " << position;
+        return;
+    }
     movieCurrentSkip = true;
-    moviePlayer->setPosition(position);
+    // Track the new position right away. The time-pos property is only updated once the seek completed.
+    movieMediaPosition = position;
+    mpvCommand({ "seek", QString::number(position/1000.0, 'f', 3), "absolute" });
     updateCurrentChapter();
 }
 
 void xMoviePlayer::jump(qint64 delta) {
     // Jump to current position + delta (in milliseconds) in the current track.
-    qint64 currentPosition = moviePlayer->position() + delta;
+    qint64 currentPosition = movieMediaPosition + delta;
     // Do not jump past the end (minus 100ms).
-    qint64 currentLength = moviePlayer->duration() - 100;
-    movieCurrentSkip = true;
-    moviePlayer->play();
-    moviePlayer->setPosition(std::clamp(currentPosition, static_cast<qint64>(0), currentLength));
+    qint64 currentLength = movieMediaLength - 100;
+    mpvSetFlag("pause", false);
+    seek(std::clamp(currentPosition, static_cast<qint64>(0), std::max(currentLength, static_cast<qint64>(0))));
     emit currentState(moviePlayerState = State::PlayingState);
-    updateCurrentChapter();
 }
 
 void xMoviePlayer::stop() {
     qDebug() << "xMoviePlayer: stop";
-    // Simulate the stop by pausing and seeking to the zero position.
-    moviePlayer->stop();
+    mpvCommand({ "stop" });
     // Reset the current position.
     movieCurrentPosition = 0;
+    movieMediaPosition = 0;
     // Update states.
     emit currentState(moviePlayerState = State::StopState);
     emit currentMoviePlayed(0);
@@ -204,6 +368,7 @@ void xMoviePlayer::setMovie(xMovieLibraryEntry* movieEntry) {
     QString filePath = QString::fromStdString( movieEntry->getPath().string() );
     // Reset movie played.
     movieCurrentPosition = 0;
+    movieMediaPosition = 0;
     movieCurrentPlayed = 0;
     movieCurrentSkip = false;
     moviePlayedRecorded = false;
@@ -213,13 +378,19 @@ void xMoviePlayer::setMovie(xMovieLibraryEntry* movieEntry) {
     movieCurrentDirectory = movieEntry->getDirectoryName();
     // Analyze movie file.
     movieMediaChapterBegin = movieEntry->getChapterBegin();
-    // Set current movie.
-    moviePlayer->setSource(QUrl::fromLocalFile(filePath));
-    moviePlayer->play();
-    qDebug() << "xMoviePlayer: play: " << filePath;
+    // Set current movie. The video output of libmpv requires the render context to be present
+    // before the movie is loaded. It is only created once the video output widget becomes
+    // visible, which in turn is triggered by the state change emitted below. Therefore the
+    // first movie has to be deferred until the render context has been set up.
+    if (moviePlayerRender != nullptr) {
+        loadMovieFile(filePath);
+    } else {
+        moviePendingPath = filePath;
+        qDebug() << "xMoviePlayer: deferring play until the video output is ready: " << filePath;
+    }
     emit currentMovie(movieEntry->getPath(), movieCurrentName, movieCurrentTag, movieCurrentDirectory);
     emit currentState(moviePlayerState = xMoviePlayer::PlayingState);
-    availableChapters(movieMediaChapterBegin.size());
+    availableChapters(static_cast<int>(movieMediaChapterBegin.size()));
 }
 
 void xMoviePlayer::setMovieQueue(const QList<xMovieLibraryEntry*>& queue) {
@@ -231,22 +402,60 @@ void xMoviePlayer::clearMovieQueue() {
 }
 
 void xMoviePlayer::setAspectRatio(xMoviePlayer::AspectRatio aspectRatio) {
-    setAspectRatioMode(static_cast<Qt::AspectRatioMode>(aspectRatio));
+    movieMediaAspectRatio = aspectRatio;
+    applyAspectRatio();
+}
+
+void xMoviePlayer::applyAspectRatio() {
+    switch (movieMediaAspectRatio) {
+        case xMoviePlayer::RatioIgnore: {
+            // Stretch the video over the entire widget.
+            mpvSetFlag("keepaspect", false);
+            mpvSetProperty("panscan", "0.0");
+        } break;
+        case xMoviePlayer::RatioExpanding: {
+            // Scale up until the widget is filled and crop the overlapping parts.
+            mpvSetFlag("keepaspect", true);
+            mpvSetProperty("panscan", "1.0");
+        } break;
+        case xMoviePlayer::RatioAuto:
+        case xMoviePlayer::RatioKeep:
+        default: {
+            // Keep the aspect ratio of the movie and letterbox the remainder.
+            mpvSetFlag("keepaspect", true);
+            mpvSetProperty("panscan", "0.0");
+        } break;
+    }
+}
+
+void xMoviePlayer::updatedTracks() {
+    audioChannelTrackIds.clear();
+    subtitleTrackIds.clear();
+    availableAudioChannels();
+    availableSubtitles();
 }
 
 void xMoviePlayer::availableAudioChannels() {
     QStringList audioChannels;
     // Process audio channels
-    audioChannelsMetaData = moviePlayer->audioTracks();
-    for (auto& audioChannelMetaData : audioChannelsMetaData) {
-        auto audioChannelDescription = audioChannelMetaData.stringValue(QMediaMetaData::Language);
+    auto tracks = mpvIntProperty("track-list/count");
+    for (qint64 track = 0; track < tracks; ++track) {
+        if (mpvStringProperty(QString("track-list/%1/type").arg(track)) != "audio") {
+            continue;
+        }
+        auto audioChannelDescription = mpvStringProperty(QString("track-list/%1/lang").arg(track));
+        if (audioChannelDescription.isEmpty()) {
+            audioChannelDescription = mpvStringProperty(QString("track-list/%1/title").arg(track));
+        }
         if (audioChannelDescription.isEmpty()) {
             audioChannelDescription = "Unknown";
         }
-        auto audioCodec = audioChannelMetaData.stringValue(QMediaMetaData::AudioCodec);
+        auto audioCodec = mpvStringProperty(QString("track-list/%1/codec").arg(track));
         if (!audioCodec.isEmpty()) {
             audioChannelDescription.append(QString(" (%1)").arg(audioCodec));
         }
+        qDebug() << "Audio channel:" << audioChannelDescription;
+        audioChannelTrackIds.push_back(mpvIntProperty(QString("track-list/%1/id").arg(track)));
         audioChannels.push_back(audioChannelDescription);
     }
     // Determine default audio track.
@@ -270,20 +479,40 @@ void xMoviePlayer::availableAudioChannels() {
 void xMoviePlayer::availableSubtitles() {
     QStringList subtitles;
     // Process subtitles.
-    subtitlesMetaData = moviePlayer->subtitleTracks();
-    for (auto& subtitleMetaData : subtitlesMetaData) {
-        if (subtitleMetaData.keys().contains(QMediaMetaData::Language)) {
-            subtitles.push_back(subtitleMetaData.stringValue(QMediaMetaData::Language));
-        } else {
-            subtitles.push_back("Unknown");
+    auto tracks = mpvIntProperty("track-list/count");
+    for (qint64 track = 0; track < tracks; ++track) {
+        if (mpvStringProperty(QString("track-list/%1/type").arg(track)) != "sub") {
+            continue;
         }
+        auto subtitleDescription = mpvStringProperty(QString("track-list/%1/lang").arg(track));
+        if (subtitleDescription.isEmpty()) {
+            subtitleDescription = mpvStringProperty(QString("track-list/%1/title").arg(track));
+        }
+        if (subtitleDescription.isEmpty()) {
+            subtitleDescription = "Unknown";
+        }
+        qDebug() << "Subtitle:" << subtitleDescription;
+        subtitleTrackIds.push_back(mpvIntProperty(QString("track-list/%1/id").arg(track)));
+        subtitles.push_back(subtitleDescription);
     }
     if (!subtitles.isEmpty()) {
         subtitles.push_back("Disable");
     }
-    // Subtitles are currently disabled. Segmentation fault for a number of movies.
-    subtitles.clear(); // Remove once subtitles work properly.
+    // Determine the default subtitle. Disable the subtitles if the default language does not match.
+    int defaultSubtitleIndex = static_cast<int>(subtitleTrackIds.count());
+    if (!movieDefaultSubtitleLanguage.isEmpty()) {
+        for (auto subtitle = 0; subtitle < subtitleTrackIds.count(); ++subtitle) {
+            if (subtitles[subtitle].contains(movieDefaultSubtitleLanguage, Qt::CaseInsensitive)) {
+                defaultSubtitleIndex = subtitle;
+                break;
+            }
+        }
+    }
     emit currentSubtitles(subtitles);
+    if (!subtitles.isEmpty()) {
+        emit currentSubtitle(defaultSubtitleIndex);
+    }
+    selectSubtitle(defaultSubtitleIndex);
 }
 
 void xMoviePlayer::availableChapters(int chapters) {
@@ -296,27 +525,27 @@ void xMoviePlayer::availableChapters(int chapters) {
 }
 
 void xMoviePlayer::selectAudioChannel(int index) {
-    if ((index >= 0) && (index < audioChannelsMetaData.size())) {
+    if ((index >= 0) && (index < audioChannelTrackIds.size())) {
         qDebug() << "xMovie: selectAudioChannel:: " << index;
-        moviePlayer->setActiveAudioTrack(index);
+        mpvSetProperty("aid", QString::number(audioChannelTrackIds[index]));
     }
 }
 
 void xMoviePlayer::selectSubtitle(int index) {
     qDebug() << "xMovie: selectSubtitle:: " << index;
-    if (subtitlesMetaData.count() > 0) {
-        if ((index > 0) && (index < subtitlesMetaData.count())) {
-            moviePlayer->setActiveSubtitleTrack(index);
-        }
-        else {
-            /* Disable subtitles */
-            moviePlayer->setActiveSubtitleTrack(-1);
-        }
+    if (subtitleTrackIds.isEmpty()) {
+        return;
+    }
+    if ((index >= 0) && (index < subtitleTrackIds.count())) {
+        mpvSetProperty("sid", QString::number(subtitleTrackIds[index]));
+    } else {
+        /* Disable subtitles */
+        mpvSetProperty("sid", "no");
     }
 }
 
 void xMoviePlayer::updatedPosition(qint64 movieMediaPos) {
-    // The phonon-kde and QMediaPlayer may produce way to many tick/position updates. Ignore most of them.
+    // The phonon-kde and libmpv may produce way to many tick/position updates. Ignore most of them.
     if (std::abs(movieMediaPos - movieCurrentPosition) < xPlayer::MovieTickDeltaIgnore) {
         return;
     }
@@ -364,30 +593,86 @@ void xMoviePlayer::updatedPosition(qint64 movieMediaPos) {
     updateCurrentChapter();
 }
 
-void xMoviePlayer::stateChanged(QMediaPlayer::PlaybackState newState) {
-    qDebug() << "xMoviePlayer: new: " << newState;
-}
-
-void xMoviePlayer::aboutToFinish() {
-    if (movieQueue.isEmpty()) {
-        qDebug() << "xMoviePlayer: aboutToFinish";
-        // Go to the stopping state. End full window mode.
-        emit currentState(moviePlayerState = xMoviePlayer::StoppingState);
+void xMoviePlayer::processMpvEvents() {
+    if (moviePlayer == nullptr) {
+        return;
+    }
+    // Drain the event queue. A zero timeout returns MPV_EVENT_NONE once the queue is empty.
+    for (;;) {
+        auto event = mpv_wait_event(moviePlayer, 0.0);
+        if (event->event_id == MPV_EVENT_NONE) {
+            break;
+        }
+        handleMpvEvent(event);
+        // Terminating the player invalidates the event we are iterating over.
+        if (moviePlayer == nullptr) {
+            break;
+        }
     }
 }
 
-void xMoviePlayer::updatedMediaStatus(QMediaPlayer::MediaStatus status) {
-    qDebug() << "xMoviePlayer: media status: " << status;
-    if (status == QMediaPlayer::EndOfMedia) {
-        if (movieQueue.isEmpty()) {
-            emit currentState(moviePlayerState = xMoviePlayer::StoppingState);
-            stop();
-        }
-        else {
-            // Take the next movie out of the queue and directly play it.
-            auto nextMovie = movieQueue.takeFirst();
-            setMovie(nextMovie);
-        }
+void xMoviePlayer::handleMpvEvent(mpv_event* event) {
+    switch (event->event_id) {
+        case MPV_EVENT_PROPERTY_CHANGE: {
+            auto property = static_cast<mpv_event_property*>(event->data);
+            // A property becomes unavailable (format MPV_FORMAT_NONE) while the player is idle.
+            // Ignore those updates in order to retain the length and position of the current movie.
+            if (property->format != MPV_FORMAT_DOUBLE) {
+                break;
+            }
+            auto value = *static_cast<double*>(property->data);
+            if (event->reply_userdata == MoviePropertyTimePos) {
+                movieMediaPosition = moviePlayerToMilliseconds(value);
+                updatedPosition(movieMediaPosition);
+            } else if (event->reply_userdata == MoviePropertyDuration) {
+                movieMediaLength = moviePlayerToMilliseconds(value);
+                qDebug() << "xMoviePlayer: totalTime: " << movieMediaLength;
+                emit currentMovieLength(movieMediaLength);
+            }
+        } break;
+        case MPV_EVENT_FILE_LOADED: {
+            qDebug() << "xMoviePlayer: file loaded";
+            // The track list is only complete once the file has been loaded.
+            updatedTracks();
+        } break;
+        case MPV_EVENT_END_FILE: {
+            auto endFile = static_cast<mpv_event_end_file*>(event->data);
+            qDebug() << "xMoviePlayer: end of file: " << endFile->reason;
+            if (endFile->reason == MPV_END_FILE_REASON_ERROR) {
+                qCritical() << "xMoviePlayer: playback error: " << mpv_error_string(endFile->error);
+                emit moviePlayerError(tr("Unable to play the movie: %1").arg(mpv_error_string(endFile->error)));
+                emit currentState(moviePlayerState = xMoviePlayer::StoppingState);
+                stop();
+            } else if (endFile->reason == MPV_END_FILE_REASON_EOF) {
+                if (movieQueue.isEmpty()) {
+                    emit currentState(moviePlayerState = xMoviePlayer::StoppingState);
+                    stop();
+                } else {
+                    // Take the next movie out of the queue and directly play it.
+                    auto nextMovie = movieQueue.takeFirst();
+                    setMovie(nextMovie);
+                }
+            }
+            // A reason of MPV_END_FILE_REASON_STOP is caused by our own stop or by loading
+            // the next movie. Both already updated the state of the movie player.
+        } break;
+        case MPV_EVENT_LOG_MESSAGE: {
+            auto logMessage = static_cast<mpv_event_log_message*>(event->data);
+            auto logText = QString::fromUtf8(logMessage->text).trimmed();
+            if (logMessage->log_level <= MPV_LOG_LEVEL_ERROR) {
+                qCritical() << "xMoviePlayer: mpv [" << logMessage->prefix << "] " << logText;
+            } else if (logMessage->log_level <= MPV_LOG_LEVEL_WARN) {
+                qWarning() << "xMoviePlayer: mpv [" << logMessage->prefix << "] " << logText;
+            } else {
+                qDebug() << "xMoviePlayer: mpv [" << logMessage->prefix << "] " << logText;
+            }
+        } break;
+        case MPV_EVENT_COMMAND_REPLY: {
+            if ((event->reply_userdata == MovieCommandReply) && (event->error < 0)) {
+                qCritical() << "xMoviePlayer: command failed: " << mpv_error_string(event->error);
+            }
+        } break;
+        default: break;
     }
 }
 
@@ -400,19 +685,24 @@ void xMoviePlayer::updatedDefaultSubtitleLanguage() {
 }
 
 void xMoviePlayer::updatedAudioDeviceId() {
-    auto audioDeviceId = xPlayerConfiguration::configuration()->getMovieAudioDeviceId();
-    for (const auto& audioDevice : QMediaDevices::audioOutputs()) {
-        if (audioDevice.id() == audioDeviceId) {
-            qDebug() << "Selecting Audio Device: " << audioDevice.description();
-            audioOutput->setDevice(audioDevice);
-            break;
-        }
+    auto audioDeviceId = QString::fromUtf8(xPlayerConfiguration::configuration()->getMovieAudioDeviceId());
+    // The configuration stores the QAudioDevice ID which corresponds to the name of the pulseaudio
+    // sink. Translate it into the "<ao>/<device>" notation understood by mpv.
+    QString movieAudioDevice;
+    if (audioDeviceId.isEmpty() || (audioDeviceId == "pulse") || (audioDeviceId == "default")) {
+        movieAudioDevice = "auto";
+    } else if (audioDeviceId.contains('/')) {
+        movieAudioDevice = audioDeviceId;
+    } else {
+        movieAudioDevice = QString("pulse/%1").arg(audioDeviceId);
     }
+    qDebug() << "Selecting Audio Device: " << movieAudioDevice;
+    mpvSetProperty("audio-device", movieAudioDevice);
 }
 
 void xMoviePlayer::updateCurrentChapter() {
     if (movieMediaChapterBegin.count() > 0) {
-        qint64 currentPosition = moviePlayer->position();
+        qint64 currentPosition = movieMediaPosition;
         int chapter = static_cast<int>(movieMediaChapterBegin.count())-1;
         while (chapter >= 0) {
             if (movieMediaChapterBegin[chapter] < currentPosition) {
@@ -429,13 +719,97 @@ void xMoviePlayer::updateCurrentChapter() {
     }
 }
 
-void xMoviePlayer::applyAudioFix() {
-    qint64 currentPosition = moviePlayer->position();
-    /* seeking seems to solve the audio issue. */
-    moviePlayer->setPosition(currentPosition-10);
-    moviePlayer->setPosition(currentPosition);
+void xMoviePlayer::loadMovieFile(QString filePath) {
+    // Taken by value as the pending path itself is handed in when a deferred movie is started.
+    moviePendingPath.clear();
+    mpvSetFlag("pause", false);
+    mpvCommand({ "loadfile", filePath, "replace" });
+    qDebug() << "xMoviePlayer: play: " << filePath;
 }
 
+void xMoviePlayer::reportError(const QString& msg) {
+    QTimer::singleShot(0, this, [=]() {
+        emit moviePlayerError(msg);
+    });
+}
+
+void xMoviePlayer::mpvCommand(const QStringList& arguments) {
+    if (moviePlayer == nullptr) {
+        return;
+    }
+    // The argument vector handed to mpv must outlive the call. Keep the UTF-8 buffers around.
+    QVector<QByteArray> argumentsUtf8;
+    argumentsUtf8.reserve(arguments.size());
+    for (const auto& argument : arguments) {
+        argumentsUtf8.push_back(argument.toUtf8());
+    }
+    QVector<const char*> argumentsRaw;
+    argumentsRaw.reserve(arguments.size()+1);
+    for (const auto& argument : argumentsUtf8) {
+        argumentsRaw.push_back(argument.constData());
+    }
+    argumentsRaw.push_back(nullptr);
+    auto result = mpv_command_async(moviePlayer, MovieCommandReply, argumentsRaw.data());
+    if (result < 0) {
+        qCritical() << "xMoviePlayer: unable to issue command " << arguments << ": " << mpv_error_string(result);
+    }
+}
+
+void xMoviePlayer::mpvSetProperty(const char* name, const QString& value) {
+    if (moviePlayer == nullptr) {
+        return;
+    }
+    auto result = mpv_set_property_string(moviePlayer, name, value.toUtf8().constData());
+    if (result < 0) {
+        qCritical() << "xMoviePlayer: unable to set property " << name << ": " << mpv_error_string(result);
+    }
+}
+
+void xMoviePlayer::mpvSetFlag(const char* name, bool value) {
+    if (moviePlayer == nullptr) {
+        return;
+    }
+    int flag = value ? 1 : 0;
+    auto result = mpv_set_property(moviePlayer, name, MPV_FORMAT_FLAG, &flag);
+    if (result < 0) {
+        qCritical() << "xMoviePlayer: unable to set property " << name << ": " << mpv_error_string(result);
+    }
+}
+
+QString xMoviePlayer::mpvStringProperty(const QString& name) const {
+    if (moviePlayer == nullptr) {
+        return {};
+    }
+    char* value = nullptr;
+    if (mpv_get_property(moviePlayer, name.toUtf8().constData(), MPV_FORMAT_STRING, &value) < 0) {
+        return {};
+    }
+    auto property = QString::fromUtf8(value);
+    mpv_free(value);
+    return property;
+}
+
+qint64 xMoviePlayer::mpvIntProperty(const QString& name, qint64 defaultValue) const {
+    if (moviePlayer == nullptr) {
+        return defaultValue;
+    }
+    int64_t value = 0;
+    if (mpv_get_property(moviePlayer, name.toUtf8().constData(), MPV_FORMAT_INT64, &value) < 0) {
+        return defaultValue;
+    }
+    return static_cast<qint64>(value);
+}
+
+bool xMoviePlayer::mpvFlagProperty(const char* name, bool defaultValue) const {
+    if (moviePlayer == nullptr) {
+        return defaultValue;
+    }
+    int value = 0;
+    if (mpv_get_property(moviePlayer, name, MPV_FORMAT_FLAG, &value) < 0) {
+        return defaultValue;
+    }
+    return value != 0;
+}
 
 void xMoviePlayer::keyPressEvent(QKeyEvent *keyEvent) {
     switch (keyEvent->key()) {
@@ -469,17 +843,10 @@ void xMoviePlayer::keyPressEvent(QKeyEvent *keyEvent) {
             emit currentVolume(getVolume());
         } break;
         case Qt::Key_Space: {
-            if (moviePlayer->playbackState() == QMediaPlayer::PlaybackState::PlayingState) {
-                moviePlayer->pause();
-                emit currentState(moviePlayerState = xMoviePlayer::PauseState);
-            } else {
-                moviePlayer->play();
-                applyAudioFix();
-                emit currentState(moviePlayerState = xMoviePlayer::PlayingState);
-            }
+            playPause();
         } break;
         default: {
-            QVideoWidget::keyPressEvent(keyEvent);
+            QOpenGLWidget::keyPressEvent(keyEvent);
             // Do not accept key event.
             return;
         }
@@ -493,5 +860,5 @@ void xMoviePlayer::mouseDoubleClickEvent(QMouseEvent* mouseEvent) {
 }
 
 void xMoviePlayer::mousePressEvent(QMouseEvent* mouseEvent) {
-    QVideoWidget::mousePressEvent(mouseEvent);
+    QOpenGLWidget::mousePressEvent(mouseEvent);
 }

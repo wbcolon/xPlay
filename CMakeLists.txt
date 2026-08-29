@@ -61,6 +61,11 @@ set(CMAKE_REQUIRED_INCLUDES "${PALIB_INCLUDE_DIRS}")
 set(CMAKE_REQUIRED_CFLAGS "${PALIB_CFLAGS}")
 set(CMAKE_REQUIRED_LIBRARIES "${PALIB_LIBRARIES}")
 
+pkg_check_modules(MPV mpv REQUIRED)
+set(CMAKE_REQUIRED_INCLUDES "${MPV_INCLUDE_DIRS}")
+set(CMAKE_REQUIRED_CFLAGS "${MPV_CFLAGS}")
+set(CMAKE_REQUIRED_LIBRARIES "${MPV_LIBRARIES}")
+
 pkg_check_modules(GSTREAMER gstreamer-1.0 REQUIRED)
 pkg_check_modules(GSTREAMER_AUDIO gstreamer-audio-1.0 REQUIRED)
 pkg_check_modules(GSTREAMER_PBUTILS gstreamer-pbutils-1.0 REQUIRED)
@@ -74,6 +79,7 @@ include_directories(${SQLITE3_INCLUDE_DIRS})
 add_definitions(${PUGIXML_CFLAGS})
 add_definitions(${TAGLIB_CFLAGS})
 add_definitions(${PALIB_CFLAGS})
+add_definitions(${MPV_CFLAGS})
 add_definitions(${GSTREAMER_CFLAGS})
 add_definitions(${GSTREAMER_AUDIO_CFLAGS})
 add_definitions(${GSTREAMER_PBUTILS_CFLAGS})
@@ -129,6 +135,7 @@ set(xPlay_libraries
         curl
         ${PUGIXML_LIBRARIES}
         ${PALIB_LIBRARIES} pulse-simple
+        ${MPV_LIBRARIES}
         ${GSTREAMER_LIBRARIES}
         ${GSTREAMER_AUDIO_LIBRARIES}
         ${GSTREAMER_PBUTILS_LIBRARIES})

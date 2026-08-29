@@ -18,11 +18,17 @@
 #include "xPlayerPulseAudioControls.h"
 #include "xMovieLibraryEntry.h"
 
-#include <QMediaPlayer>
-#include <QVideoWidget>
+#include <QOpenGLWidget>
+#include <QOpenGLFunctions>
+#include <QStringList>
+#include <QVector>
 #include <filesystem>
 
-class xMoviePlayer:public QVideoWidget {
+struct mpv_handle;
+struct mpv_render_context;
+struct mpv_event;
+
+class xMoviePlayer:public QOpenGLWidget, protected QOpenGLFunctions {
     Q_OBJECT
 
 public:
@@ -38,10 +44,10 @@ public:
     };
 
     enum AspectRatio {
-        RatioAuto = Qt::KeepAspectRatio,
-        RatioKeep = Qt::KeepAspectRatio,
-        RatioIgnore = Qt::IgnoreAspectRatio,
-        RatioExpanding = Qt::KeepAspectRatioByExpanding,
+        RatioAuto,
+        RatioKeep,
+        RatioIgnore,
+        RatioExpanding,
     };
 
     explicit xMoviePlayer(QWidget* parent=nullptr);
@@ -276,25 +282,9 @@ private slots:
      */
     void availableSubtitles();
     /**
-     * Follow the state changes of the movie player.
-     *
-     * @param newState the current state of the movie player.
-     */
-    void stateChanged(QMediaPlayer::PlaybackState newState);
-    /**
-     * The playback of the current movie player is about to end.
-     */
-    void aboutToFinish();
-    /**
      * Called if tick has been changed.
      */
     void updatedPosition(qint64 position);
-    /**
-     * Called if the media status is updated. Handles end of media.
-     *
-     * @param status the current media status for movie player.
-     */
-    void updatedMediaStatus(QMediaPlayer::MediaStatus status);
     /**
      * Called if the default audio language has been changed.
      */
@@ -308,11 +298,31 @@ private slots:
      */
     void updatedAudioDeviceId();
     /**
-     * Apply a fix for missing audio after pause.
+     * Drain and dispatch the events queued by libmpv.
+     *
+     * Invoked through a queued connection out of the libmpv wakeup callback.
      */
-    void applyAudioFix();
+    void processMpvEvents();
+    /**
+     * Schedule a repaint of the video frame.
+     *
+     * Invoked through a queued connection out of the libmpv render update callback.
+     */
+    void updateVideoFrame();
+    /**
+     * Release the libmpv render context before the OpenGL context is destroyed.
+     */
+    void releaseRenderContext();
 
 protected:
+    /**
+     * Create the libmpv render context on top of the widget's OpenGL context.
+     */
+    void initializeGL() override;
+    /**
+     * Render the current video frame into the widget's framebuffer.
+     */
+    void paintGL() override;
     /**
      * Receive the pressed keys within the video output.
      *
@@ -337,26 +347,100 @@ private:
      * Update the current chapter index.
      */
     void updateCurrentChapter();
+    /**
+     * Signal an error of the movie player once the event loop is running.
+     *
+     * Errors detected in the constructor cannot be emitted directly as the receivers
+     * are only connected after the movie player has been created.
+     *
+     * @param msg the error message to be shown.
+     */
+    void reportError(const QString& msg);
+    /**
+     * Hand the given movie file over to libmpv for playback.
+     *
+     * @param filePath the absolute path to the movie file.
+     */
+    void loadMovieFile(QString filePath);
+    /**
+     * Handle a single event emitted by libmpv.
+     *
+     * @param event the event as retrieved from the libmpv event queue.
+     */
+    void handleMpvEvent(mpv_event* event);
+    /**
+     * Read the track list of the current movie and update audio channels and subtitles.
+     */
+    void updatedTracks();
+    /**
+     * Transfer the currently selected aspect ratio to libmpv.
+     */
+    void applyAspectRatio();
+    /**
+     * Issue an asynchronous command to libmpv.
+     *
+     * @param arguments the command and its arguments as list of strings.
+     */
+    void mpvCommand(const QStringList& arguments);
+    /**
+     * Set a libmpv property from its string representation.
+     *
+     * @param name the name of the property.
+     * @param value the new value of the property.
+     */
+    void mpvSetProperty(const char* name, const QString& value);
+    /**
+     * Set a boolean libmpv property.
+     *
+     * @param name the name of the property.
+     * @param value the new value of the property.
+     */
+    void mpvSetFlag(const char* name, bool value);
+    /**
+     * Read a libmpv property as string.
+     *
+     * @param name the name of the property.
+     * @return the value of the property or an empty string if unavailable.
+     */
+    [[nodiscard]] QString mpvStringProperty(const QString& name) const;
+    /**
+     * Read a libmpv property as integer.
+     *
+     * @param name the name of the property.
+     * @param defaultValue the value returned if the property is unavailable.
+     * @return the value of the property or defaultValue if unavailable.
+     */
+    [[nodiscard]] qint64 mpvIntProperty(const QString& name, qint64 defaultValue=0) const;
+    /**
+     * Read a libmpv property as boolean.
+     *
+     * @param name the name of the property.
+     * @param defaultValue the value returned if the property is unavailable.
+     * @return the value of the property or defaultValue if unavailable.
+     */
+    [[nodiscard]] bool mpvFlagProperty(const char* name, bool defaultValue=false) const;
 
     xPlayerPulseAudioControls* pulseAudioControls;
-    QMediaPlayer* moviePlayer;
-    QAudioOutput* audioOutput;
+    mpv_handle* moviePlayer;
+    mpv_render_context* moviePlayerRender;
     xMoviePlayer::State moviePlayerState;
-    QList<QMediaMetaData> subtitlesMetaData;
-    QList<QMediaMetaData> audioChannelsMetaData;
+    QList<qint64> subtitleTrackIds;
+    QList<qint64> audioChannelTrackIds;
     QList<xMovieLibraryEntry*> movieQueue;
     qint64 movieMediaLength;
     QVector<qint64> movieMediaChapterBegin;
     int movieMediaChapter;
-    QString movieMediaCropAspectRatio;
+    xMoviePlayer::AspectRatio movieMediaAspectRatio;
     bool movieMediaFullWindow;
-    bool movieTickConnected;
+    qint64 movieMediaPosition;
     qint64 movieCurrentPosition;
     qint64 movieCurrentPlayed;
     qint64 moviePlayed;
+    bool movieFileLoaded;
     bool movieCurrentSkip;
     bool moviePlayedRecorded;
     QStringList currentChapterDescriptions;
+    QString moviePendingPath;
     QString movieCurrentName;
     QString movieCurrentTag;
     QString movieCurrentDirectory;
