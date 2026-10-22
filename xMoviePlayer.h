@@ -31,6 +31,12 @@ struct mpv_event;
 class xMoviePlayer:public QOpenGLWidget, protected QOpenGLFunctions {
     Q_OBJECT
 
+private:
+    // Thread safety helpers for libmpv operations
+    void queueMpvCommand(const QStringList& arguments);
+    void queueMpvSetProperty(const char* name, const QString& value);
+    void queueMpvSetFlag(const char* name, bool value);
+
 public:
     /**
      * State of the movie player.

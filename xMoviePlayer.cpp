@@ -127,6 +127,8 @@ xMoviePlayer::xMoviePlayer(QWidget *parent):
     // The volume is controlled through the pulseaudio sink. Keep the stream itself at full volume.
     mpv_set_option_string(moviePlayer, "ao", "pulse");
     mpv_set_option_string(moviePlayer, "volume", "100");
+
+
     auto initialized = mpv_initialize(moviePlayer);
     if (initialized < 0) {
         qCritical() << "xMoviePlayer: unable to initialize mpv: " << mpv_error_string(initialized);
@@ -178,10 +180,12 @@ void xMoviePlayer::initializeGL() {
     connect(context(), &QOpenGLContext::aboutToBeDestroyed, this, &xMoviePlayer::releaseRenderContext,
         static_cast<Qt::ConnectionType>(Qt::DirectConnection | Qt::UniqueConnection));
 
+    int advanced_control = 1;
     mpv_opengl_init_params glInitParams { moviePlayerProcAddress, nullptr };
     mpv_render_param renderParams[] {
         { MPV_RENDER_PARAM_API_TYPE, const_cast<char*>(MPV_RENDER_API_TYPE_OPENGL) },
         { MPV_RENDER_PARAM_OPENGL_INIT_PARAMS, &glInitParams },
+        { MPV_RENDER_PARAM_ADVANCED_CONTROL, &advanced_control },
         { MPV_RENDER_PARAM_INVALID, nullptr }
     };
     auto created = mpv_render_context_create(&moviePlayerRender, moviePlayer, renderParams);
@@ -203,6 +207,7 @@ void xMoviePlayer::releaseRenderContext() {
     if (moviePlayerRender == nullptr) {
         return;
     }
+    qDebug() << "xMoviePlayer: releasing the mpv render context";
     // The render context must be freed with the OpenGL context it was created for being current.
     mpv_render_context_set_update_callback(moviePlayerRender, nullptr, nullptr);
     auto renderContext = moviePlayerRender;
@@ -225,8 +230,8 @@ void xMoviePlayer::paintGL() {
     auto pixelRatio = devicePixelRatioF();
     mpv_opengl_fbo movieFbo {
         static_cast<int>(defaultFramebufferObject()),
-        static_cast<int>(std::lround(width() * pixelRatio)),
-        static_cast<int>(std::lround(height() * pixelRatio)),
+        static_cast<int>(std::lrint(width() * pixelRatio)),
+        static_cast<int>(std::lrint(height() * pixelRatio)),
         0
     };
     // Qt renders into a framebuffer with an inverted y-axis.
@@ -262,7 +267,7 @@ bool xMoviePlayer::getFullWindowMode() const {
 
 void xMoviePlayer::setMuted(bool mute) {
     // Mute/unmute the stream and the pulseaudio sink
-    mpvSetFlag("mute", mute);
+    queueMpvSetFlag("mute", mute);
     pulseAudioControls->setMuted(mute);
 }
 
@@ -282,10 +287,10 @@ int xMoviePlayer::getVolume() const {
 void xMoviePlayer::playPause() {
     // Pause if the media player is in playing state, resume play.
     if (moviePlayerState == State::PlayingState) {
-        mpvSetFlag("pause", true);
+        queueMpvSetFlag("pause", true);
         moviePlayerState = State::PauseState;
     } else {
-        mpvSetFlag("pause", false);
+        queueMpvSetFlag("pause", false);
         moviePlayerState = State::PlayingState;
     }
     emit currentState(moviePlayerState);
@@ -331,14 +336,14 @@ void xMoviePlayer::nextChapter() {
 void xMoviePlayer::seek(qint64 position) {
     // Seeking is only possible once the movie has been loaded. Repopulating the chapter box
     // triggers a seek to the first chapter while the movie is still being opened.
-    if (!movieFileLoaded) {
-        qDebug() << "xMoviePlayer: ignoring seek before the movie has been loaded: " << position;
-        return;
-    }
+    // if (!movieFileLoaded) {
+    //     qDebug() << "xMoviePlayer: ignoring seek before the movie has been loaded: " << position;
+    //     return;
+    // }
     movieCurrentSkip = true;
     // Track the new position right away. The time-pos property is only updated once the seek completed.
     movieMediaPosition = position;
-    mpvCommand({ "seek", QString::number(position/1000.0, 'f', 3), "absolute" });
+    queueMpvCommand({ "seek", QString::number(position/1000.0, 'f', 3), "absolute" });
     updateCurrentChapter();
 }
 
@@ -347,14 +352,14 @@ void xMoviePlayer::jump(qint64 delta) {
     qint64 currentPosition = movieMediaPosition + delta;
     // Do not jump past the end (minus 100ms).
     qint64 currentLength = movieMediaLength - 100;
-    mpvSetFlag("pause", false);
+    queueMpvSetFlag("pause", false);
     seek(std::clamp(currentPosition, static_cast<qint64>(0), std::max(currentLength, static_cast<qint64>(0))));
     emit currentState(moviePlayerState = State::PlayingState);
 }
 
 void xMoviePlayer::stop() {
     qDebug() << "xMoviePlayer: stop";
-    mpvCommand({ "stop" });
+    queueMpvCommand({ "stop" });
     // Reset the current position.
     movieCurrentPosition = 0;
     movieMediaPosition = 0;
@@ -410,20 +415,20 @@ void xMoviePlayer::applyAspectRatio() {
     switch (movieMediaAspectRatio) {
         case xMoviePlayer::RatioIgnore: {
             // Stretch the video over the entire widget.
-            mpvSetFlag("keepaspect", false);
-            mpvSetProperty("panscan", "0.0");
+            queueMpvSetFlag("keepaspect", false);
+            queueMpvSetProperty("panscan", "0.0");
         } break;
         case xMoviePlayer::RatioExpanding: {
             // Scale up until the widget is filled and crop the overlapping parts.
-            mpvSetFlag("keepaspect", true);
-            mpvSetProperty("panscan", "1.0");
+            queueMpvSetFlag("keepaspect", true);
+            queueMpvSetProperty("panscan", "1.0");
         } break;
         case xMoviePlayer::RatioAuto:
         case xMoviePlayer::RatioKeep:
         default: {
             // Keep the aspect ratio of the movie and letterbox the remainder.
-            mpvSetFlag("keepaspect", true);
-            mpvSetProperty("panscan", "0.0");
+            queueMpvSetFlag("keepaspect", true);
+            queueMpvSetProperty("panscan", "0.0");
         } break;
     }
 }
@@ -710,6 +715,13 @@ void xMoviePlayer::updateCurrentChapter() {
             }
             --chapter;
         }
+        
+        // Ensure we don't go below zero - this can happen when currentPosition 
+        // is before the first chapter
+        if (chapter < 0) {
+            chapter = 0;
+        }
+        
         if (movieMediaChapter != chapter) {
             // Update current chapter.
             movieMediaChapter = chapter;
@@ -722,8 +734,8 @@ void xMoviePlayer::updateCurrentChapter() {
 void xMoviePlayer::loadMovieFile(QString filePath) {
     // Taken by value as the pending path itself is handed in when a deferred movie is started.
     moviePendingPath.clear();
-    mpvSetFlag("pause", false);
-    mpvCommand({ "loadfile", filePath, "replace" });
+    queueMpvSetFlag("pause", false);
+    queueMpvCommand({ "loadfile", filePath, "replace" });
     qDebug() << "xMoviePlayer: play: " << filePath;
 }
 
@@ -731,6 +743,27 @@ void xMoviePlayer::reportError(const QString& msg) {
     QTimer::singleShot(0, this, [=]() {
         emit moviePlayerError(msg);
     });
+}
+
+void xMoviePlayer::queueMpvCommand(const QStringList& arguments) {
+    // Make a copy of mpvCommand that can be safely invoked from any thread
+    QMetaObject::invokeMethod(this, [this, arguments]() {
+        mpvCommand(arguments);
+    }, Qt::QueuedConnection);
+}
+
+void xMoviePlayer::queueMpvSetProperty(const char* name, const QString& value) {
+    // Make a copy of mpvSetProperty that can be safely invoked from any thread
+    QMetaObject::invokeMethod(this, [this, name, value]() {
+        mpvSetProperty(name, value);
+    }, Qt::QueuedConnection);
+}
+
+void xMoviePlayer::queueMpvSetFlag(const char* name, bool value) {
+    // Make a copy of mpvSetFlag that can be safely invoked from any thread
+    QMetaObject::invokeMethod(this, [this, name, value]() {
+        mpvSetFlag(name, value);
+    }, Qt::QueuedConnection);
 }
 
 void xMoviePlayer::mpvCommand(const QStringList& arguments) {
