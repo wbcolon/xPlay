@@ -10,6 +10,10 @@
  * but WITHOUT ANY WARRANTY; without even the implied warranty of
  * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
  * GNU General Public License for more details.
+ *
+ * @file xMovieLibrary.h
+ * @brief Header file for movie library management class.
+ * @ingroup MovieLibrary
  */
 
 #ifndef __XMOVIELIBRARY_H__
@@ -77,6 +81,15 @@ private:
     std::list<std::pair<QString,std::filesystem::path>> baseDirectories;
 };
 
+/**
+ * @brief Movie library management class.
+ * 
+ * This class handles the organization, scanning, and retrieval of movie library entries
+ * with thread-safe operations for concurrent access to movie data structures.
+ * 
+ * @ingroup MovieLibrary
+ * @see xMovieLibraryEntry
+ */
 class xMovieLibrary:public QObject {
     Q_OBJECT
 
