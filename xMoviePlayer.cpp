@@ -111,6 +111,8 @@ xMoviePlayer::xMoviePlayer(QWidget *parent):
     }
     // Render into our own OpenGL widget instead of letting mpv create a window.
     mpv_set_option_string(moviePlayer, "vo", "libmpv");
+    // Use explicit GL options for better Wayland compatibility
+    mpv_set_option_string(moviePlayer, "gl-backend", "opengl");
     // We are not a general purpose player. Do not pick up any user configuration or bindings.
     mpv_set_option_string(moviePlayer, "config", "no");
     mpv_set_option_string(moviePlayer, "terminal", "no");
@@ -124,6 +126,9 @@ xMoviePlayer::xMoviePlayer(QWidget *parent):
     // Do not visualize audio only files.
     mpv_set_option_string(moviePlayer, "audio-display", "no");
     mpv_set_option_string(moviePlayer, "hwdec", "auto-safe");
+    // Use software subtitle rendering to avoid OpenGL context issues on Wayland
+    mpv_set_option_string(moviePlayer, "sub-ass", "no");
+    mpv_set_option_string(moviePlayer, "sub-lavf-sub-csp", "auto");
     // The volume is controlled through the pulseaudio sink. Keep the stream itself at full volume.
     mpv_set_option_string(moviePlayer, "ao", "pulse");
     mpv_set_option_string(moviePlayer, "volume", "100");
@@ -542,10 +547,18 @@ void xMoviePlayer::selectSubtitle(int index) {
         return;
     }
     if ((index >= 0) && (index < subtitleTrackIds.count())) {
+        // Ensure proper subtitle selection with context refresh if needed
         mpvSetProperty("sid", QString::number(subtitleTrackIds[index]));
     } else {
         /* Disable subtitles */
         mpvSetProperty("sid", "no");
+    }
+    // Force a complete render context synchronization after subtitle change to prevent corruption on Wayland
+    if (moviePlayerRender != nullptr) {
+        // Ensure OpenGL context is properly synchronized
+        makeCurrent();
+        updateVideoFrame();
+        doneCurrent();
     }
 }
 
@@ -785,6 +798,8 @@ void xMoviePlayer::mpvCommand(const QStringList& arguments) {
     auto result = mpv_command_async(moviePlayer, MovieCommandReply, argumentsRaw.data());
     if (result < 0) {
         qCritical() << "xMoviePlayer: unable to issue command " << arguments << ": " << mpv_error_string(result);
+        // Report the failure immediately for better debugging
+        emit moviePlayerError(tr("Failed to execute command: %1").arg(arguments.join(" ")));
     }
 }
 
