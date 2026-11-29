@@ -406,6 +406,7 @@ void xMusicLibrary::scanThread() {
     // Initialize scanning progress.
     emit scanningProgress(0);
     // Fill vector and map
+    size_t noScannedArtists = 0;
     for (const auto& [artistUrl, artistPath, artistName, length] : artistEntries) {
         qDebug() << "scanThread: artistUrl: " << artistUrl;
         // Is the scanning thread interrupted.
@@ -420,6 +421,11 @@ void xMusicLibrary::scanThread() {
         auto artist = new xMusicLibraryArtistEntry(artistName, artistUrl, this);
         // Scan albums for the current artist.
         artist->scan();
+        // Report the scanning progress of the scanned artists.
+        ++noScannedArtists;
+        if (!artistEntries.empty()) {
+            emit scanningProgress(static_cast<int>(noScannedArtists * 100 / artistEntries.size()));
+        }
         // Only add the artist is we have albums.
         if (artist->getNoOfAlbums() > 0) {
             musicLibraryArtists.emplace_back(artist);
