@@ -17,6 +17,7 @@
 #include <QThread>
 #include <QFileInfo>
 #include <QDebug>
+#include <QUrlQuery>
 
 #include <iostream>
 #include <memory>
@@ -38,9 +39,9 @@ xPlayerBluOSControls::xPlayerBluOSControls():
         parseIndexing(sendCommand(QUrl(bluOSUrl+"/Status")));
     });
     // The English language variant for parsing the track info.
-    bluOSTrackInfoRegExpr.push_back(std::make_unique<QRegularExpression>("sample.*rate.*>(?<samplerate>\\d+).*\n.*sample.*size.*>(?<bitspersample>\\d+)"));
+    bluOSTrackInfoRegExpr.push_back(std::make_unique<QRegularExpression>("sample.*?rate.*?>(?<samplerate>\\d+).*?sample.*?size.*?>(?<bitspersample>\\d+)"));
     // The German language variant for parsing the track info.
-    bluOSTrackInfoRegExpr.push_back(std::make_unique<QRegularExpression>("abtastrate.*>(?<samplerate>\\d+).*\n.*bit-tiefe.*>(?<bitspersample>\\d+)"));
+    bluOSTrackInfoRegExpr.push_back(std::make_unique<QRegularExpression>("abtastrate.*?>(?<samplerate>\\d+).*?bit-tiefe.*?>(?<bitspersample>\\d+)"));
 }
 
 xPlayerBluOSControls::~xPlayerBluOSControls() {
@@ -164,7 +165,7 @@ bool xPlayerBluOSControls::isShuffle() {
 
 std::vector<xDirectoryEntry> xPlayerBluOSControls::getArtists() {
     std::vector<xDirectoryEntry> artists;
-    auto artistsPath = bluOSUrl+"/Folders?&service=LocalMusic&path="+bluOSBasePath;
+    auto artistsPath = bluOSLibraryUrl+"/library/v1/Folders?&service=LocalMusic&path="+bluOSBasePath;
     qDebug() << "xPlayerBluOSControls::getArtists: " << artistsPath;
     auto artistNames = parseFolders(sendCommand(artistsPath));
     artists.reserve(artistNames.size());
@@ -176,7 +177,7 @@ std::vector<xDirectoryEntry> xPlayerBluOSControls::getArtists() {
 
 std::vector<xDirectoryEntry> xPlayerBluOSControls::getAlbums(const QString& artist) {
     std::vector<xDirectoryEntry> albums;
-    auto albumsPath = bluOSUrl+"/Folders?&service=LocalMusic&path="+bluOSBasePath+"/"+correctHtmlString(artist);
+    auto albumsPath = bluOSLibraryUrl+"/library/v1/Folders?&service=LocalMusic&path="+bluOSBasePath+"/"+correctHtmlString(artist);
     qDebug() << "xPlayerBluOSControls::getAlbums: " << albumsPath;
     auto albumNames = parseFolders(sendCommand(albumsPath));
     albums.reserve(albumNames.size());
@@ -188,7 +189,7 @@ std::vector<xDirectoryEntry> xPlayerBluOSControls::getAlbums(const QString& arti
 
 std::vector<xDirectoryEntry> xPlayerBluOSControls::getTracks(const QString& artist, const QString& album) {
     std::vector<xDirectoryEntry> tracks;
-    auto tracksPath = bluOSUrl+"/Folders?&service=LocalMusic&path="+bluOSBasePath+"/"+correctHtmlString(artist)+"/"+correctHtmlString(album);
+    auto tracksPath = bluOSLibraryUrl+"/library/v1/Folders?&service=LocalMusic&path="+bluOSBasePath+"/"+correctHtmlString(artist)+"/"+correctHtmlString(album);
     qDebug() << "xPlayerBluOSControls::getTracks: " << tracksPath;
     auto trackInfos = parseTracks(sendCommand(tracksPath));
     tracks.reserve(trackInfos.size());
@@ -199,8 +200,12 @@ std::vector<xDirectoryEntry> xPlayerBluOSControls::getTracks(const QString& arti
 }
 
 std::tuple<int,int> xPlayerBluOSControls::getTrackInfo(const QString& path) {
-    auto trackId = parsePlaylistTrackId(sendCommand(QUrl(bluOSUrl+"/Playlist")), path);
-    auto trackInfoPath = bluOSUrl + QString("/Info?service=LocalMusic&category=technical&songid=%1&service=library").arg(trackId);
+    // The technical track information is requested by file name (not by song id).
+    QUrlQuery query;
+    query.addQueryItem("category", "technical");
+    query.addQueryItem("filename", path);
+    query.addQueryItem("service", "LocalMusic");
+    auto trackInfoPath = QUrl(bluOSUrl + "/Info?" + query.toString());
     return parseTrackInfo(sendCommand(trackInfoPath));
 }
 
@@ -237,6 +242,7 @@ QString xPlayerBluOSControls::sendCommand(const QUrl& url) {
 QString xPlayerBluOSControls::parseBasePath(const QString& commandResult) {
     pugi::xml_parse_result result = bluOSResponse.load_string(commandResult.toStdString().c_str());
     if (result) {
+        qCritical() << "STRING: " << commandResult;
         return QString::fromStdString(bluOSResponse.child("folders").child("subfolders").child("folder").child_value());
     } else {
         qCritical() << "Unable to parse result for base path: " << result.description();
@@ -282,21 +288,6 @@ bool xPlayerBluOSControls::parseShuffle(const QString& commandResult) {
         qCritical() << "Unable to parse result for state(shuffle): " << result.description();
     }
     return false;
-}
-
-int xPlayerBluOSControls::parsePlaylistTrackId(const QString &commandResult, const QString& path) {
-    pugi::xml_parse_result result = bluOSResponse.load_string(commandResult.toStdString().c_str());
-    if (result) {
-        // Parse through all elements. Find the track ID.
-        for (auto song : bluOSResponse.child("playlist").children()) {
-            if (path == song.child("fn").child_value()) {
-                return QString(song.attribute("songid").value()).toInt();
-            }
-        }
-    } else {
-        qCritical() << "Unable to parse result for playlist: " << result.description();
-    }
-    return -1;
 }
 
 int xPlayerBluOSControls::parseIndexing(const QString &commandResult) {
@@ -404,9 +395,10 @@ QString xPlayerBluOSControls::correctHtmlString(const QString& input) {
 }
 
 void xPlayerBluOSControls::connect(const QUrl& url) {
-    bluOSUrl = url.toEncoded();
-    bluOSBasePath = parseBasePath(sendCommand(QUrl(bluOSUrl+"/Folders?&service=LocalMusic")));
-    qDebug() << "xPlayerBluOSControls::connect: " << bluOSUrl << "," << bluOSBasePath;
+    bluOSUrl = url.toEncoded() + QString(":11000");
+    bluOSLibraryUrl = url.toEncoded() + QString(":11004");
+    bluOSBasePath = parseBasePath(sendCommand(QUrl(bluOSLibraryUrl+"/library/v1/Folders?&service=LocalMusic")));
+    qDebug() << "xPlayerBluOSControls::connect: " << bluOSLibraryUrl << "," << bluOSBasePath;
     // Disable repeat of the queue.
     sendCommand(QUrl(bluOSUrl+"/Repeat?&state=2"));
 }

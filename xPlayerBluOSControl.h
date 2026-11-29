@@ -260,14 +260,6 @@ private:
      */
     bool parseShuffle(const QString& commandResult);
     /**
-     * Parse the result for the playlist query.
-     *
-     * @param commandResult the result of the query as string.
-     * @param path the path of the track to be found.
-     * @return the song id as integer.
-     */
-    int parsePlaylistTrackId(const QString& commandResult, const QString& path);
-    /**
      * Parse the result for indexing of the status query.
      *
      * @param commandResult the result of the query as string.
@@ -321,6 +313,7 @@ private:
     static QString correctHtmlString(const QString& input);
 
     QString bluOSUrl;
+    QString bluOSLibraryUrl;
     QString bluOSBasePath;
     CURL* bluOSRequests;
     pugi::xml_document bluOSResponse;
