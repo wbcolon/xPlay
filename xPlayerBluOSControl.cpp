@@ -30,6 +30,10 @@ xPlayerBluOSControls::xPlayerBluOSControls():
         bluOSMutex(),
         bluOSReIndexingInProgress(false) {
     bluOSRequests = curl_easy_init();
+    // Follow any HTTP redirects returned by the BluOS player.
+    curl_easy_setopt(bluOSRequests, CURLOPT_FOLLOWLOCATION, 1L);
+    // Cap the number of redirects to avoid redirect loops.
+    curl_easy_setopt(bluOSRequests, CURLOPT_MAXREDIRS, 10L);
     bluOSStatus = new QTimer(this);
     bluOSReIndexing = new QTimer(this);
     QObject::connect(bluOSStatus, &QTimer::timeout, [=]() {
@@ -165,7 +169,7 @@ bool xPlayerBluOSControls::isShuffle() {
 
 std::vector<xDirectoryEntry> xPlayerBluOSControls::getArtists() {
     std::vector<xDirectoryEntry> artists;
-    auto artistsPath = bluOSLibraryUrl+"/library/v1/Folders?&service=LocalMusic&path="+bluOSBasePath;
+    auto artistsPath = bluOSUrl+"/Folders?&service=LocalMusic&path="+bluOSBasePath;
     qDebug() << "xPlayerBluOSControls::getArtists: " << artistsPath;
     auto artistNames = parseFolders(sendCommand(artistsPath));
     artists.reserve(artistNames.size());
@@ -177,7 +181,7 @@ std::vector<xDirectoryEntry> xPlayerBluOSControls::getArtists() {
 
 std::vector<xDirectoryEntry> xPlayerBluOSControls::getAlbums(const QString& artist) {
     std::vector<xDirectoryEntry> albums;
-    auto albumsPath = bluOSLibraryUrl+"/library/v1/Folders?&service=LocalMusic&path="+bluOSBasePath+"/"+correctHtmlString(artist);
+    auto albumsPath = bluOSUrl+"/Folders?&service=LocalMusic&path="+bluOSBasePath+"/"+correctHtmlString(artist);
     qDebug() << "xPlayerBluOSControls::getAlbums: " << albumsPath;
     auto albumNames = parseFolders(sendCommand(albumsPath));
     albums.reserve(albumNames.size());
@@ -189,7 +193,7 @@ std::vector<xDirectoryEntry> xPlayerBluOSControls::getAlbums(const QString& arti
 
 std::vector<xDirectoryEntry> xPlayerBluOSControls::getTracks(const QString& artist, const QString& album) {
     std::vector<xDirectoryEntry> tracks;
-    auto tracksPath = bluOSLibraryUrl+"/library/v1/Folders?&service=LocalMusic&path="+bluOSBasePath+"/"+correctHtmlString(artist)+"/"+correctHtmlString(album);
+    auto tracksPath = bluOSUrl+"/Folders?&service=LocalMusic&path="+bluOSBasePath+"/"+correctHtmlString(artist)+"/"+correctHtmlString(album);
     qDebug() << "xPlayerBluOSControls::getTracks: " << tracksPath;
     auto trackInfos = parseTracks(sendCommand(tracksPath));
     tracks.reserve(trackInfos.size());
@@ -395,10 +399,9 @@ QString xPlayerBluOSControls::correctHtmlString(const QString& input) {
 }
 
 void xPlayerBluOSControls::connect(const QUrl& url) {
-    bluOSUrl = url.toEncoded() + QString(":11000");
-    bluOSLibraryUrl = url.toEncoded() + QString(":11004");
-    bluOSBasePath = parseBasePath(sendCommand(QUrl(bluOSLibraryUrl+"/library/v1/Folders?&service=LocalMusic")));
-    qDebug() << "xPlayerBluOSControls::connect: " << bluOSLibraryUrl << "," << bluOSBasePath;
+    bluOSUrl = url.toEncoded();
+    bluOSBasePath = parseBasePath(sendCommand(QUrl(bluOSUrl+"/Folders?&service=LocalMusic")));
+    qDebug() << "xPlayerBluOSControls::connect: " << bluOSUrl << "," << bluOSBasePath;
     // Disable repeat of the queue.
     sendCommand(QUrl(bluOSUrl+"/Repeat?&state=2"));
 }

@@ -313,7 +313,6 @@ private:
     static QString correctHtmlString(const QString& input);
 
     QString bluOSUrl;
-    QString bluOSLibraryUrl;
     QString bluOSBasePath;
     CURL* bluOSRequests;
     pugi::xml_document bluOSResponse;
