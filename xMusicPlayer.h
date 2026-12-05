@@ -38,37 +38,37 @@ public:
      *
      * @return integer value in between 0 and 100.
      */
-    [[nodiscard]] qsizetype getVolume() const;
+    [[nodiscard]] virtual qsizetype getVolume() const;
     /**
      * Return the mute state for the music player
      *
      * @return true if the music player is muted, false otherwise.
      */
-    [[nodiscard]] bool isMuted() const;
+    [[nodiscard]] virtual bool isMuted() const;
     /**
      * Return the playing state for the music player.
      *
      * @return true if the music player is currently playing a track, false otherwise.
      */
-    [[nodiscard]] bool isPlaying() const;
+    [[nodiscard]] virtual bool isPlaying() const;
     /**
      * Return the shuffle mode for the music player
      *
      * @return true if the shuffle mode is enabled.
      */
-    [[nodiscard]] bool getShuffleMode() const;
+    [[nodiscard]] virtual bool getShuffleMode() const;
     /**
      * Return the state of the queue.
      *
      * @return true if the queue is empty, false otherwise.
      */
-    [[nodiscard]] bool isQueueEmpty() const;
+    [[nodiscard]] virtual bool isQueueEmpty() const;
     /**
      * Return if it is allowed to queue tracks.
      *
      * @return true if it is allowed queueing tracks, false if no tracks should be queued.
      */
-    [[nodiscard]] bool isQueueTracksAllowed() const;
+    [[nodiscard]] virtual bool isQueueTracksAllowed() const;
 
 signals:
     /**
