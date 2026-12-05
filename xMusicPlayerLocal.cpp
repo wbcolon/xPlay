@@ -267,6 +267,138 @@ void xMusicPlayerLocal::saveQueueToPlaylist(const QString& name) {
     emit playlistState(name, saved);
 }
 
+void xMusicPlayerLocal::playPause() {
+    // Pause if the media player is in playing state, resume play.
+    if (musicPlayerState == State::PlayingState) {
+        emit currentState(musicPlayerState = State::PauseState);
+        gst_element_set_state(musicPlayer, GST_STATE_PAUSED);
+        musicTimer->stop();
+    } else {
+        emit currentState(musicPlayerState = State::PlayingState);
+        gst_element_set_state(musicPlayer, GST_STATE_PLAYING);
+        musicTimer->start();
+    }
+}
+
+void xMusicPlayerLocal::play(qsizetype index) {
+    resetPlayed();
+    // Check if the index is valid.
+    if ((index >= 0) && (index < musicPlaylist.size())) {
+        // Stop the player.
+        gst_element_set_state(musicPlayer, GST_STATE_READY);
+        musicTimer->stop();
+
+        musicCurrentIndex = index;
+        musicNextIndex = index;
+        musicPlaylistFinished = false;
+        // Set the URI to the selected track.
+        g_object_set(musicPlayer, "uri", musicPlaylist[index].toEncoded().constData(), NULL);
+
+        // Play.
+        emit currentState(musicPlayerState = State::PlayingState);
+        gst_element_set_state(musicPlayer, GST_STATE_PLAYING);
+        musicTimer->start();
+    }
+}
+
+void xMusicPlayerLocal::seek(qint64 position) {
+    // Update current position.
+    musicCurrentPosition = position;
+    // Jump to position (in milliseconds) in the current track.
+    gst_element_seek_simple(musicPlayer, GST_FORMAT_TIME,
+                            static_cast<GstSeekFlags>(GST_SEEK_FLAG_FLUSH | GST_SEEK_FLAG_KEY_UNIT),
+                            position * GST_MSECOND);
+}
+
+void xMusicPlayerLocal::jump(qint64 delta) {
+    // Update current position.
+    musicCurrentPosition = std::clamp(musicCurrentPosition+delta,static_cast<qint64>(0), musicCurrentDuration);
+    // Jump to the current position plus delta (in milliseconds) in the current track.
+    gst_element_seek_simple(musicPlayer, GST_FORMAT_TIME,
+                            static_cast<GstSeekFlags>(GST_SEEK_FLAG_FLUSH | GST_SEEK_FLAG_KEY_UNIT),
+                            musicCurrentPosition * GST_MSECOND);
+}
+
+void xMusicPlayerLocal::stop() {
+    // Stop the media player.
+    emit currentState(musicPlayerState = State::StopState);
+    gst_element_set_state(musicPlayer, GST_STATE_NULL);
+    musicTimer->stop();
+    // Update current position.
+    musicCurrentPosition = 0;
+    emit currentTrackPlayed(musicCurrentPosition);
+}
+
+void xMusicPlayerLocal::prev() {
+    // Reset played. We skip to the previous track.
+    resetPlayed();
+    // Jump to the previous element in the playlist if it exists.
+    auto position = musicCurrentIndex;
+    // If we are in shuffle mode then we need to find the position in our permutation.
+    if (useShuffleMode) {
+        position = musicPlaylistPermutation.indexOf(position);
+    }
+    if (position > 0) {
+        // Determine new index.
+        if (useShuffleMode) {
+            musicCurrentIndex = musicPlaylistPermutation[position - 1];
+        } else {
+            musicCurrentIndex = position - 1;
+        }
+        // Play the track.
+        play(musicCurrentIndex);
+    }
+    emit currentState(musicPlayerState = State::PlayingState);
+}
+
+void xMusicPlayerLocal::next() {
+    // Reset played. We skip to the next track.
+    resetPlayed();
+    // Jump to the next element in the playlist if it exists.
+    auto position = musicCurrentIndex;
+    // If we are in shuffle mode then we need to find the position in our permutation.
+    if (useShuffleMode) {
+        position = musicPlaylistPermutation.indexOf(position);
+    }
+    if (position < musicPlaylist.size() - 1) {
+        // Determine new index.
+        if (useShuffleMode) {
+            musicCurrentIndex = musicPlaylistPermutation[position + 1];
+        } else {
+            musicCurrentIndex = position + 1;
+        }
+        // Play the track.
+        play(musicCurrentIndex);
+    } else {
+        // Queue is empty, stop playback.
+        stop();
+        musicPlaylistFinished = true;
+    }
+}
+
+void xMusicPlayerLocal::setMuted(bool mute) {
+    // Mute/Unmute the stream and the pulseaudio sink.
+    g_object_set(musicPlayer, "mute", mute, NULL);
+    pulseAudioControls->setMuted(mute);
+}
+
+void xMusicPlayerLocal::setShuffleMode(bool shuffle) {
+    useShuffleMode = shuffle;
+    if (useShuffleMode) {
+        auto currentIndex = musicCurrentIndex;
+        if ((currentIndex >= 0) && (currentIndex < musicPlaylist.count())) {
+            musicPlaylistPermutation = computePermutation(musicPlaylist.count(), currentIndex);
+        }
+    } else {
+        musicPlaylistPermutation.clear();
+    }
+}
+
+void xMusicPlayerLocal::setVolume(int vol) {
+    vol = qBound(vol, 0, 100);
+    pulseAudioControls->setVolume(vol);
+}
+
 void xMusicPlayerLocal::loadQueueFromTag(const QString& tag, bool extend) {
     // Load the playlist from the database.
     auto taggedEntries = xPlayerDatabase::database()->getAllForTag(tag);

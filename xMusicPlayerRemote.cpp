@@ -216,6 +216,81 @@ void xMusicPlayerRemote::loadQueueFromTag(const QString& tag, bool extend) {
     finishedQueueTracks(false);
 }
 
+void xMusicPlayerRemote::playPause() {
+    // Pause if the media player is in playing state, resume play.
+    auto state = xPlayerBluOSControls::controls()->state();
+    if (state == "play") {
+        emit currentState(musicPlayerState = State::PauseState);
+        xPlayerBluOSControls::controls()->pause();
+    } else {
+        emit currentState(musicPlayerState = State::PlayingState);
+        xPlayerBluOSControls::controls()->play();
+    }
+}
+
+void xMusicPlayerRemote::play(qsizetype index) {
+    resetPlayed();
+    if ((index >= 0) && (index < musicPlaylistRemote.size())) {
+        emit currentState(musicPlayerState = State::PlayingState);
+        xPlayerBluOSControls::controls()->play(index);
+    }
+}
+
+void xMusicPlayerRemote::seek(qint64 position) {
+    // Update current position.
+    musicCurrentPosition = position;
+    // Jump to position (in milliseconds) in the current track.
+    xPlayerBluOSControls::controls()->seek(position);
+    // Seeking will start the BluOS player.
+    emit currentState(musicPlayerState = State::PlayingState);
+}
+
+void xMusicPlayerRemote::jump(qint64 delta) {
+    // Update current position.
+    musicCurrentPosition = std::clamp(musicCurrentPosition+delta,static_cast<qint64>(0), musicCurrentDuration);
+    // Jump to the current position plus delta (in milliseconds) in the current track.
+    xPlayerBluOSControls::controls()->seek(musicCurrentPosition);
+    // Seeking will start the BluOS player.
+    emit currentState(musicPlayerState = State::PlayingState);
+}
+
+void xMusicPlayerRemote::stop() {
+    // Stop the media player.
+    emit currentState(musicPlayerState = State::StopState);
+    xPlayerBluOSControls::controls()->stop();
+    // Update current position.
+    musicCurrentPosition = 0;
+    emit currentTrackPlayed(musicCurrentPosition);
+}
+
+void xMusicPlayerRemote::prev() {
+    // Reset played. We skip to the previous track.
+    resetPlayed();
+    xPlayerBluOSControls::controls()->prev();
+    emit currentState(musicPlayerState = State::PlayingState);
+}
+
+void xMusicPlayerRemote::next() {
+    // Reset played. We skip to the next track.
+    resetPlayed();
+    xPlayerBluOSControls::controls()->next();
+}
+
+void xMusicPlayerRemote::setMuted(bool mute) {
+    // Mute/Unmute the BluOS player.
+    xPlayerBluOSControls::controls()->setMuted(mute);
+}
+
+void xMusicPlayerRemote::setShuffleMode(bool shuffle) {
+    useShuffleMode = shuffle;
+    xPlayerBluOSControls::controls()->setShuffle(useShuffleMode);
+}
+
+void xMusicPlayerRemote::setVolume(int vol) {
+    vol = qBound(vol, 0, 100);
+    xPlayerBluOSControls::controls()->setVolume(vol);
+}
+
 void xMusicPlayerRemote::playerStatus(const QString& path, qsizetype index, qint64 position, const QString& quality) {
     // Translate updates from the BluOS player. Index will be incorrect for shuffle mode.
     if (musicPlaylistRemote.value(index) != path) {

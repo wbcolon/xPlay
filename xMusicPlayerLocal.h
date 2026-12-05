@@ -115,6 +115,58 @@ public slots:
      * @param extend extend the playlist if true, replace it otherwise.
      */
     void loadQueueFromTag(const QString& tag, bool extend) override;
+    /**
+     * Play or pause depending on the current media player state.
+     */
+    void playPause() override;
+    /**
+     * Play a given entry of the current playlist.
+     *
+     * @param index the position of the track in the playlist.
+     */
+    void play(qsizetype index) override;
+    /**
+     * Move to the given position in the current track.
+     *
+     * @param position the position given in millisecond.
+     */
+    void seek(qint64 position) override;
+    /**
+     * Jump relative to the actual position in the current track.
+     *
+     * @param delta the delta to the current position in milliseconds.
+     */
+    void jump(qint64 delta) override;
+    /**
+     * Stop the media player.
+     */
+    void stop() override;
+    /**
+     * Jump to the previous track in the playlist.
+     */
+    void prev() override;
+    /**
+     * Jump to the next track in the playlist.
+     */
+    void next() override;
+    /**
+     * Set the mute mode.
+     *
+     * @param mute enable mute if true, disable otherwise.
+     */
+    void setMuted(bool mute) override;
+    /**
+     * Set the shuffle mode.
+     *
+     * @param shuffle enabled shuffle mode if true disable otherwise.
+     */
+    void setShuffleMode(bool shuffle) override;
+    /**
+     * Set the volume
+     *
+     * @param vol integer value between 0 (silence) and 100 (full volume)
+     */
+    void setVolume(int vol) override;
 };
 
 #endif

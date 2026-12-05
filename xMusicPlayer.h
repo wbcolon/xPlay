@@ -198,55 +198,55 @@ public slots:
     /**
      * Play or pause depending on the current media player state.
      */
-    void playPause();
+    virtual void playPause();
     /**
      * Play a given entry of the current playlist.
      *
      * @param index the position of the track in the playlist.
      */
-    void play(qsizetype index);
+    virtual void play(qsizetype index);
     /**
      * Move to the given position in the current track.
      *
      * @param position the position given in millisecond.
      */
-    void seek(qint64 position);
+    virtual void seek(qint64 position);
     /**
      * Jump relative to the actual position in the current track.
      *
      * @param delta the delta to the current position in milliseconds.
      */
-    void jump(qint64 delta);
+    virtual void jump(qint64 delta);
     /**
      * Stop the media player.
      */
-    void stop();
+    virtual void stop();
     /**
      * Jump to the previous track in the playlist.
      */
-    void prev();
+    virtual void prev();
     /**
      * Jump to the next track in the playlist.
      */
-    void next();
+    virtual void next();
     /**
      * Set the mute mode.
      *
      * @param mute enable mute if true, disable otherwise.
      */
-    void setMuted(bool mute);
+    virtual void setMuted(bool mute);
     /**
      * Set the shuffle mode.
      *
      * @param shuffle enabled shuffle mode if true disable otherwise.
      */
-    void setShuffleMode(bool shuffle);
+    virtual void setShuffleMode(bool shuffle);
     /**
      * Set the volume
      *
      * @param vol integer value between 0 (silence) and 100 (full volume)
      */
-    void setVolume(int vol);
+    virtual void setVolume(int vol);
 
 protected slots:
     /**
