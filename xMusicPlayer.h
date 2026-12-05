@@ -261,7 +261,7 @@ protected slots:
     /**
      * Possibly reinitialize the music player when we switch music libraries.
      */
-    void reInitialize();
+    virtual void reInitialize();
     /**
      * Update the player widget for the track the given source belongs to.
      *
@@ -270,7 +270,7 @@ protected slots:
      *
      * @param current the URL of the track the player switched to.
      */
-    void currentTrackSource(const QUrl& current);
+    virtual void currentTrackSource(const QUrl& current);
     /**
      * Signal the duration of the currently played track.
      *
@@ -284,20 +284,20 @@ protected slots:
      *
      * @param pos the current position within the track in milliseconds.
      */
-    void updatePlayed(qint64 pos);
+    virtual void updatePlayed(qint64 pos);
     /**
      * Record the queued track at the given index as played in the database.
      *
      * @param index the position of the track in the queue.
      */
-    void updateDatabase(qsizetype index);
+    virtual void updateDatabase(qsizetype index);
     /**
      * Hand the URL of the next track to the player for gapless playback.
      *
      * Triggered by the "about-to-finish" signal of the GStreamer pipeline. The next URL is
      * only handed over if the sample rate and the bits per sample do not change.
      */
-    void aboutToFinish();
+    virtual void aboutToFinish();
 
 protected:
     /**
@@ -327,7 +327,7 @@ protected:
     /**
      * Reset played indicator variables.
      */
-    void resetPlayed();
+    virtual void resetPlayed(); // virtual so derived classes can provide their own played tracking
     /**
      * Compute a permutation for 0...elements-1. Allow for a fixed starting index.
      *

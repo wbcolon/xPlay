@@ -167,6 +167,65 @@ public slots:
      * @param vol integer value between 0 (silence) and 100 (full volume)
      */
     void setVolume(int vol) override;
+
+protected slots:
+    /**
+     * Possibly reinitialize the music player when we switch music libraries.
+     */
+    void reInitialize() override;
+    /**
+     * Update the player widget for the track the given source belongs to.
+     *
+     * Called when the stream for a new track starts. Determines the duration of the track
+     * using the GStreamer discoverer and resets the played indicators.
+     *
+     * @param current the URL of the track the player switched to.
+     */
+    void currentTrackSource(const QUrl& current) override;
+    /**
+     * Update the amount played for the currently played track.
+     *
+     * Records the track in the database as soon as enough of it has been played.
+     *
+     * @param pos the current position within the track in milliseconds.
+     */
+    void updatePlayed(qint64 pos) override;
+    /**
+     * Record the queued track at the given index as played in the database.
+     *
+     * @param index the position of the track in the queue.
+     */
+    void updateDatabase(qsizetype index) override;
+    /**
+     * Hand the URL of the next track to the player for gapless playback.
+     *
+     * Triggered by the "about-to-finish" signal of the GStreamer pipeline. The next URL is
+     * only handed over if the sample rate and the bits per sample do not change.
+     */
+    void aboutToFinish() override;
+
+protected:
+    /**
+     * Reset played indicator variables.
+     */
+    void resetPlayed() override;
+    /**
+     * Compute a permutation for 0...elements-1. Allow for a fixed starting index.
+     *
+     * @param elements the number of elements for the permutation.
+     * @param startIndex the fixed starting index if >= 0.
+     * @return a vector containing a random permutation of 0...elements-1.
+     */
+    static QVector<qsizetype> computePermutation(qsizetype elements, qsizetype startIndex);
+    /**
+     * Extend a given permutation by keeping the initial permutation to extendIndex.
+     *
+     * @param permutation The current permutation used. Contains extendIndex.
+     * @param elements the new number of elements for the permutation.
+     * @param extendIndex the index up to the permutation is used in the extended permutation.
+     * @return a vector containing an extended random permutation of 0...elements-1.
+     */
+    static QVector<qsizetype> extendPermutation(const QVector<qsizetype>& permutation, qsizetype elements, qsizetype extendIndex);
 };
 
 #endif

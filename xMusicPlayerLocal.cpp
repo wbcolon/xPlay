@@ -21,6 +21,7 @@
 
 #include <gst/gst.h>
 #include <gst/pbutils/pbutils.h>
+#include <QRandomGenerator>
 #include <QTimer>
 
 xMusicPlayerLocal::xMusicPlayerLocal(xMusicLibrary* library, QObject* parent):
@@ -442,4 +443,188 @@ void xMusicPlayerLocal::loadQueueFromTag(const QString& tag, bool extend) {
     }
     emit playlist(taggedEntries);
     finishedQueueTracks(false);
+}
+
+void xMusicPlayerLocal::reInitialize() {
+    emit allowShuffleMode(true);
+    emit currentVolume(xPlayerPulseAudioControls::controls()->getVolume());
+}
+
+void xMusicPlayerLocal::currentTrackSource(const QUrl& current) {
+    // Check in the index is valid.
+    auto index = musicPlaylist.indexOf(current);
+    if ((index >= 0) && (index < static_cast<qsizetype>(musicPlaylistEntries.size()))) {
+        // Retrieve info for the currently played track and emit the information.
+        auto [artist, album, entryObject] = musicPlaylistEntries[index];
+
+        emit currentTrack(index, artist, album, entryObject->getTrackName(), entryObject->getBitrate(),
+                          entryObject->getSampleRate(), entryObject->getBitsPerSample(), {});
+
+        // Reset played as we have a new track.
+        resetPlayed();
+
+        // Use GStreamer discoverer to determine proper duration.
+        GError* gstError = nullptr;
+        GstDiscovererInfo* gstInfo = nullptr;
+
+        gstInfo = gst_discoverer_discover_uri(musicDiscoverer, current.toEncoded().constData(), &gstError);
+        if (gstInfo) {
+            currentTrackDuration(static_cast<qint64>(gst_discoverer_info_get_duration(gstInfo) / GST_MSECOND));
+            gst_discoverer_info_unref(gstInfo);
+        } else if (gstError) {
+            qCritical() << "Discoverer error: " << gstError->message;
+            g_error_free(gstError);
+        }
+
+        // Update current index.
+        musicCurrentIndex = index;
+    }
+}
+
+void xMusicPlayerLocal::updatePlayed(qint64 pos) {
+    /* The VLC backend for phonon-kde produces way to many tick updates. Ignore most of them. */
+    if (std::abs(pos - musicCurrentPosition) < xPlayer::MusicTickDeltaIgnore) {
+        return;
+    }
+    if (pos < musicCurrentPosition) {
+        qCritical() << "xMusicPlayerLocal::updatePlayed: illegal positions: " << pos << "," << musicCurrentPosition;
+        musicCurrentPosition = pos; // correct position.
+    }
+    musicCurrentPlayed += (pos - musicCurrentPosition);
+    musicCurrentPosition = pos;
+    // Have we recorded the track already.
+    if ((!musicPlayedRecorded) && (musicCurrentDuration >= 0)) {
+        // Need to keep track of the played index. The current source may change earlier due to gapless playback.
+        if (musicPlayedIndex < 0) {
+            musicPlayedIndex = musicCurrentIndex;
+        }
+        // Determine if we need to update the database.
+        auto update = false;
+        if ((musicCurrentDuration - 2000) <= musicPlayed) {
+            // Update if we are close to the end (within 2 seconds towards the end)
+            update = (musicCurrentPosition >= musicCurrentDuration - 2000) && (musicCurrentPosition <= musicCurrentPlayed);
+        } else {
+            // Update if we played enough of the song.
+            update = (musicCurrentPlayed >= musicPlayed);
+        }
+        if (update) {
+            updateDatabase(musicPlayedIndex);
+            musicPlayedRecorded = true;
+            musicPlayedIndex = -1;
+        }
+    }
+    emit currentTrackPlayed(musicCurrentPosition);
+}
+
+void xMusicPlayerLocal::updateDatabase(qsizetype index) {
+    // Retrieve info for the currently played track and emit the information.
+    if ((index >= 0) && (index < static_cast<qsizetype>(musicPlaylistEntries.size()))) {
+        auto [artist, album, entryObject] = musicPlaylistEntries[index];
+        auto trackName = entryObject->getTrackName();
+        // Update database.
+        auto result = xPlayerDatabase::database()->updateMusicFile(artist, album, trackName,
+                                                                   entryObject->getSampleRate(),
+                                                                   entryObject->getBitsPerSample());
+        if (result.second > 0) {
+            // Update database overlay.
+            emit updatePlayedTrack(artist, album, trackName, result.first, result.second);
+        }
+        // Update transitions
+        if (((!musicPlayedArtist.isEmpty()) && (!musicPlayedAlbum.isEmpty())) &&
+            ((musicPlayedArtist != artist) || (musicPlayedAlbum != album))) {
+            auto transition = xPlayerDatabase::database()->updateTransition(musicPlayedArtist, musicPlayedAlbum,
+                                                                            artist, album, useShuffleMode);
+            // Currently unused.
+            Q_UNUSED(transition)
+        }
+    }
+}
+
+void xMusicPlayerLocal::aboutToFinish() {
+    auto position = musicCurrentIndex;
+    if (useShuffleMode) {
+        position = musicPlaylistPermutation.indexOf(position);
+    }
+    if (position < musicPlaylist.size() - 1) {
+        if (useShuffleMode) {
+            musicNextIndex = musicPlaylistPermutation[position + 1];
+        } else {
+            musicNextIndex = position + 1;
+        }
+        auto currentEntry = std::get<2>(musicPlaylistEntries[musicCurrentIndex]);
+        auto nextEntry = std::get<2>(musicPlaylistEntries[musicNextIndex]);
+        if ((nextEntry->getSampleRate() == currentEntry->getSampleRate()) &&
+            (nextEntry->getBitsPerSample() == currentEntry->getBitsPerSample())) {
+            // Use GStreamer's about-to-finish to set the next URI for gapless playback.
+            // - Gapless playback only works if there is no change in the sample rate or bits per sample.
+            //   It will otherwise result in audio distortion.
+            g_object_set(musicPlayer, "uri", musicPlaylist[musicNextIndex].toEncoded().constData(), NULL);
+        }
+        // The actual update of current track source will happen when the stream starts.
+    }
+}
+
+void xMusicPlayerLocal::resetPlayed() {
+    musicCurrentPosition = 0;
+    musicCurrentPlayed = 0;
+    musicCurrentDuration = -1;
+    musicPlayedRecorded = false;
+    musicPlayedIndex = -1;
+}
+
+QVector<qsizetype> xMusicPlayerLocal::computePermutation(qsizetype elements, qsizetype startIndex) {
+    QList<qsizetype> input;
+    QVector<qsizetype> permutation;
+    // Set up the input with all indices.
+    for (auto i = 0; i < elements; ++i) {
+        input.push_back(i);
+    }
+    // Remove the start index if we have a valid one.
+    if ((startIndex >= 0) && (startIndex < elements)) {
+        // Add startIndex to the permutation as first element.
+        permutation.push_back(startIndex);
+        input.removeOne(startIndex);
+        --elements;
+    }
+    // Choose the remaining elements at random.
+    for (auto i = 0; i < elements; ++i) {
+        auto index = QRandomGenerator::global()->bounded(input.count());
+        permutation.push_back(input[index]);
+        input.removeAt(index);
+    }
+    return permutation;
+}
+
+QVector<qsizetype> xMusicPlayerLocal::extendPermutation(const QVector<qsizetype>& permutation, qsizetype elements, qsizetype extendIndex) {
+    // Return an empty permutation if we do not extend.
+    if (elements < permutation.count()) {
+        return QVector<qsizetype>{};
+    }
+    QList<qsizetype> input;
+    QVector<qsizetype> ePermutation;
+    // Set up the input with all indices.
+    for (auto i = 0; i < elements; ++i) {
+        input.push_back(i);
+    }
+    if ((extendIndex >= 0) && (extendIndex < elements)) {
+        for (auto i = 0; i < permutation.count(); ++i) {
+            // Remove the index from the input that are in the permutation.
+            input.removeOne(permutation[i]);
+            // Add the removed index to the extended permutation.
+            ePermutation.push_back(permutation[i]);
+            // We have one less element o choose.
+            --elements;
+            // End loop if we reached the extendIndex value.
+            if (permutation[i] == extendIndex) {
+                break;
+            }
+        }
+    }
+    // Choose the remaining elements at random.
+    for (auto i = 0; i < elements; ++i) {
+        auto index = QRandomGenerator::global()->bounded(input.count());
+        ePermutation.push_back(input[index]);
+        input.removeAt(index);
+    }
+    return ePermutation;
 }
