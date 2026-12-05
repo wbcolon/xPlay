@@ -13,40 +13,41 @@
  */
 #include "xMusicPlayerRemote.h"
 #include "xMusicLibrary.h"
+#include "xPlayerBluOSControl.h"
 
 xMusicPlayerRemote::xMusicPlayerRemote(xMusicLibrary* library, QObject* parent):
         xMusicPlayer(library, parent) {
+    // Connect status update from BluOS player.
+    connect(xPlayerBluOSControls::controls(), &xPlayerBluOSControls::playerStatus, this,
+            static_cast<void (xMusicPlayerRemote::*)(const QString&, qsizetype, qint64, const QString&)>(&xMusicPlayerRemote::playerStatus));
+    connect(xPlayerBluOSControls::controls(), &xPlayerBluOSControls::playerStopped, this, &xMusicPlayer::stop);
 }
 
 xMusicPlayerRemote::~xMusicPlayerRemote() {
 }
 
 qsizetype xMusicPlayerRemote::getVolume() const {
-    // TODO: implement the remote volume handling.
-    return xMusicPlayer::getVolume();
+    // Remote playback: the volume is provided by the BluOS player.
+    return xPlayerBluOSControls::controls()->getVolume();
 }
 
 bool xMusicPlayerRemote::isMuted() const {
-    // TODO: implement the remote mute state handling.
-    return xMusicPlayer::isMuted();
+    return xPlayerBluOSControls::controls()->isMuted();
 }
 
 bool xMusicPlayerRemote::isPlaying() const {
-    // TODO: implement the remote playing state handling.
-    return xMusicPlayer::isPlaying();
+    return xPlayerBluOSControls::controls()->state() == "play";
 }
 
 bool xMusicPlayerRemote::getShuffleMode() const {
-    // TODO: implement the remote shuffle mode handling.
-    return xMusicPlayer::getShuffleMode();
+    return useShuffleMode;
 }
 
 bool xMusicPlayerRemote::isQueueEmpty() const {
-    // TODO: implement the remote queue state handling.
-    return xMusicPlayer::isQueueEmpty();
+    return musicPlaylistEntries.empty();
 }
 
 bool xMusicPlayerRemote::isQueueTracksAllowed() const {
-    // TODO: implement the remote queue tracks allowed handling.
-    return xMusicPlayer::isQueueTracksAllowed();
+    // For the remote player queueing is not allowed in shuffle mode.
+    return (!useShuffleMode);
 }

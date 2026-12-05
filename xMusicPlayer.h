@@ -248,7 +248,7 @@ public slots:
      */
     void setVolume(int vol);
 
-private slots:
+protected slots:
     /**
      * Handle the status of the BluOS player.
      *
@@ -299,7 +299,7 @@ private slots:
      */
     void aboutToFinish();
 
-private:
+protected:
     /**
      * Callback function triggered when the "about-to-finish" signal is emitted by a GStreamer element.
      *
