@@ -38,37 +38,37 @@ public:
      *
      * @return integer value in between 0 and 100.
      */
-    [[nodiscard]] qsizetype virtual getVolume() const;
+    [[nodiscard]] qsizetype virtual getVolume() const = 0;
     /**
      * Return the mute state for the music player
      *
      * @return true if the music player is muted, false otherwise.
      */
-    [[nodiscard]] virtual bool isMuted() const;
+    [[nodiscard]] virtual bool isMuted() const = 0;
     /**
      * Return the playing state for the music player.
      *
      * @return true if the music player is currently playing a track, false otherwise.
      */
-    [[nodiscard]] virtual bool isPlaying() const;
+    [[nodiscard]] virtual bool isPlaying() const = 0;
     /**
      * Return the shuffle mode for the music player
      *
      * @return true if the shuffle mode is enabled.
      */
-    [[nodiscard]] virtual bool getShuffleMode() const;
+    [[nodiscard]] virtual bool getShuffleMode() const = 0;
     /**
      * Return the state of the queue.
      *
      * @return true if the queue is empty, false otherwise.
      */
-    [[nodiscard]] virtual bool isQueueEmpty() const;
+    [[nodiscard]] virtual bool isQueueEmpty() const = 0;
     /**
      * Return if it is allowed to queue tracks.
      *
      * @return true if it is allowed queueing tracks, false if no tracks should be queued.
      */
-    [[nodiscard]] virtual bool isQueueTracksAllowed() const;
+    [[nodiscard]] virtual bool isQueueTracksAllowed() const = 0;
 
 signals:
     /**
@@ -198,55 +198,55 @@ public slots:
     /**
      * Play or pause depending on the current media player state.
      */
-    virtual void playPause();
+    virtual void playPause() = 0;
     /**
      * Play a given entry of the current playlist.
      *
      * @param index the position of the track in the playlist.
      */
-    virtual void play(qsizetype index);
+    virtual void play(qsizetype index) = 0;
     /**
      * Move to the given position in the current track.
      *
      * @param position the position given in millisecond.
      */
-    virtual void seek(qint64 position);
+    virtual void seek(qint64 position) = 0;
     /**
      * Jump relative to the actual position in the current track.
      *
      * @param delta the delta to the current position in milliseconds.
      */
-    virtual void jump(qint64 delta);
+    virtual void jump(qint64 delta) = 0;
     /**
      * Stop the media player.
      */
-    virtual void stop();
+    virtual void stop() = 0;
     /**
      * Jump to the previous track in the playlist.
      */
-    virtual void prev();
+    virtual void prev() = 0;
     /**
      * Jump to the next track in the playlist.
      */
-    virtual void next();
+    virtual void next() = 0;
     /**
      * Set the mute mode.
      *
      * @param mute enable mute if true, disable otherwise.
      */
-    virtual void setMuted(bool mute);
+    virtual void setMuted(bool mute) = 0;
     /**
      * Set the shuffle mode.
      *
      * @param shuffle enabled shuffle mode if true disable otherwise.
      */
-    virtual void setShuffleMode(bool shuffle);
+    virtual void setShuffleMode(bool shuffle) = 0;
     /**
      * Set the volume
      *
      * @param vol integer value between 0 (silence) and 100 (full volume)
      */
-    virtual void setVolume(int vol);
+    virtual void setVolume(int vol) = 0;
 
 public slots:
     /**
