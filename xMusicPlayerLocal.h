@@ -58,6 +58,63 @@ public:
      * @return true if it is allowed queueing tracks, false if no tracks should be queued.
      */
     [[nodiscard]] bool isQueueTracksAllowed() const override;
+
+public slots:
+    /**
+     * Append the given tracks to the current playlist.
+     *
+     * Each of the tracks will be added to the playlist as a file.
+     * In addition, the information is cached in the musicPlaylistEntries data structure
+     * to allow for GUI updates of the player widget.
+     *
+     * @param artist the artist name for all queued tracks.
+     * @param album the album name for all queued tracks.
+     * @param tracks vector of music file objects.
+     */
+    void queueTracks(const QString& artist, const QString& album, const std::vector<xMusicLibraryTrackEntry*>& tracks) override;
+    /**
+     * Indicate the end of queueing tracks and hand over to the actual player.
+     *
+     * Called after the one or more queueTracks. The permutation for shuffle mode is computed,
+     * and the state of autoplay is determined and acted on.
+     */
+    void finishedQueueTracks(bool autoPlay) override;
+    /**
+     * Move the queue track after the drag-drop action.
+     *
+     * @param fromIndex start the index of the queued track that is moved.
+     * @param toIndex destination index the queued track is inserted before.
+     */
+    void moveQueueTracks(qsizetype fromIndex, qsizetype toIndex) override;
+    /**
+     * Remove the track from the queue.
+     *
+     * @param index the position of the track in the queue.
+     */
+    void dequeueTrack(qsizetype index) override;
+    /**
+     * Clear the playlist and stop the player.
+     */
+    void clearQueue() override;
+    /**
+     * Load the playlist from the database and add it to the queue.
+     *
+     * @param name the name for the playlist.
+     */
+    void loadQueueFromPlaylist(const QString& name) override;
+    /**
+     * Save the current playlist to the database
+     *
+     * @param name the name for the playlist.
+     */
+    void saveQueueToPlaylist(const QString& name) override;
+    /**
+     * Load the playlist with tagged songs from the database.
+     *
+     * @param tag the tag name as a string.
+     * @param extend extend the playlist if true, replace it otherwise.
+     */
+    void loadQueueFromTag(const QString& tag, bool extend) override;
 };
 
 #endif

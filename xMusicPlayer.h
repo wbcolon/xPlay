@@ -38,7 +38,7 @@ public:
      *
      * @return integer value in between 0 and 100.
      */
-    [[nodiscard]] virtual qsizetype getVolume() const;
+    [[nodiscard]] qsizetype virtual getVolume() const;
     /**
      * Return the mute state for the music player
      *
@@ -151,50 +151,50 @@ public slots:
      * @param album the album name for all queued tracks.
      * @param tracks vector of music file objects.
      */
-    void queueTracks(const QString& artist, const QString& album, const std::vector<xMusicLibraryTrackEntry*>& tracks);
+    virtual void queueTracks(const QString& artist, const QString& album, const std::vector<xMusicLibraryTrackEntry*>& tracks);
     /**
      * Indicate the end of queueing tracks and hand over to the actual player.
      *
      * Called after the one or more queueTracks. The permutation for shuffle mode is computed,
      * and the state of autoplay is determined and acted on.
      */
-    void finishedQueueTracks(bool autoPlay);
+    virtual void finishedQueueTracks(bool autoPlay);
     /**
      * Move the queue track after the drag-drop action.
      *
      * @param fromIndex start the index of the queued track that is moved.
      * @param toIndex destination index the queued track is inserted before.
      */
-    void moveQueueTracks(qsizetype fromIndex, qsizetype toIndex);
+    virtual void moveQueueTracks(qsizetype fromIndex, qsizetype toIndex);
     /**
      * Remove the track from the queue.
      *
      * @param index the position of the track in the queue.
      */
-    void dequeueTrack(qsizetype index);
+    virtual void dequeueTrack(qsizetype index);
     /**
      * Clear the playlist and stop the player.
      */
-    void clearQueue();
+    virtual void clearQueue();
     /**
      * Load the playlist from the database and add it to the queue.
      *
      * @param name the name for the playlist.
      */
-    void loadQueueFromPlaylist(const QString& name);
+    virtual void loadQueueFromPlaylist(const QString& name);
     /**
      * Save the current playlist to the database
      *
      * @param name the name for the playlist.
      */
-    void saveQueueToPlaylist(const QString& name);
+    virtual void saveQueueToPlaylist(const QString& name);
     /**
      * Load the playlist with tagged songs from the database.
      *
      * @param tag the tag name as a string.
      * @param extend extend the playlist if true, replace it otherwise.
      */
-    void loadQueueFromTag(const QString& tag, bool extend);
+    virtual void loadQueueFromTag(const QString& tag, bool extend);
     /**
      * Play or pause depending on the current media player state.
      */
@@ -257,7 +257,7 @@ protected slots:
      * @param position the currently play portion of the song in ms.
      * @param quality the quality of track as string.
      */
-    void playerStatus(const QString& path, qsizetype index, qint64 position, const QString& quality);
+    virtual void playerStatus(const QString& path, qsizetype index, qint64 position, const QString& quality);
     /**
      * Possibly reinitialize the music player when we switch music libraries.
      */
