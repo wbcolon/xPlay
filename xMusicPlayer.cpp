@@ -43,8 +43,6 @@ xMusicPlayer::xMusicPlayer(xMusicLibrary* library, QObject* parent):
         musicPlayedIndex(-1),
         musicPlayed(-1),
         musicPlayedRecorded(false),
-        musicCurrentRemote(),
-        musicRemoteAutoNext(false),
         musicDiscoverer(nullptr),
         musicTimer(nullptr) {
     // Initialize GStreamer.
@@ -101,9 +99,6 @@ xMusicPlayer::xMusicPlayer(xMusicLibrary* library, QObject* parent):
     connect(xPlayerConfiguration::configuration(), &xPlayerConfiguration::updatedDatabaseMusicPlayed, this, [this]() {
         musicPlayed = xPlayerConfiguration::configuration()->getDatabaseMusicPlayed();
     });
-    // Connect status update from BluOS player.
-    connect(xPlayerBluOSControls::controls(), &xPlayerBluOSControls::playerStatus, this, &xMusicPlayer::playerStatus);
-    connect(xPlayerBluOSControls::controls(), &xPlayerBluOSControls::playerStopped, this, &xMusicPlayer::stop);
 }
 
 xMusicPlayer::~xMusicPlayer() {
@@ -116,252 +111,13 @@ xMusicPlayer::~xMusicPlayer() {
     }
 }
 
-void xMusicPlayer::queueTracks(const QString& artist, const QString& album, const std::vector<xMusicLibraryTrackEntry*>& tracks) {
-    if (musicLibrary->isLocal()) {
-        // Add given tracks to the playlist and to the musicPlaylistEntries data structure.
-        for (const auto& track : tracks) {
-            auto queueEntry = std::make_tuple(artist, album, track);
-            auto queueSource = QUrl::fromLocalFile(track->getUrl().toLocalFile());
-            if (queueSource.isValid()) {
-                musicPlaylistEntries.push_back(queueEntry);
-                musicPlaylist.push_back(queueSource);
-            }
-        }
-    } else {
-        musicRemoteAutoNext |= (!musicPlaylistRemote.empty()) &&
-                (musicPlaylistRemote.constLast() == musicCurrentRemote) &&
-                (musicPlayerState == State::StopState);
-        // Add given tracks to the playlist and to the musicPlaylistEntries data structure.
-        for (const auto& track : tracks) {
-            auto queueEntry = std::make_tuple(artist, album, track);
-            musicPlaylistEntries.push_back(queueEntry);
-            musicPlaylistRemote.push_back(track->getTrackPath());
-        }
-    }
-}
 
-void xMusicPlayer::finishedQueueTracks(bool autoPlay) {
-    bool noMedia = false;
-    if (musicLibrary->isLocal()) {
-        // Enable autoplay if playlist is currently empty or finished, and we are in a stopped state.
-        autoPlay = autoPlay && (((musicPlaylistFinished) || (musicCurrentIndex == -1)) && musicPlayerState == State::StopState);
-        // Check if there is an invalid or empty file.
-        noMedia = (musicCurrentIndex == -1);
 
-        if (useShuffleMode) {
-            if (musicCurrentIndex >= 0) {
-                musicCurrentIndex = musicPlaylistPermutation.indexOf(musicCurrentIndex);
-            }
-            // The musicPlaylistPermutation still has the old size.
-            if ((musicCurrentIndex >= 0) && (musicCurrentIndex < musicPlaylistPermutation.count())) {
-                // A song was already playing.
-                musicPlaylistPermutation = extendPermutation(musicPlaylistPermutation.mid(0, musicCurrentIndex + 1),
-                                                             musicPlaylist.count(), musicCurrentIndex);
-            } else {
-                // No current song was playing. Queue possibly empty. No start index given.
-                musicPlaylistPermutation = computePermutation(musicPlaylist.count(), -1);
-            }
-        }
-        // Play if autoplay is enabled.
-        if (autoPlay) {
-            if (noMedia) {
-                // Play first song. Use permutation if in shuffle mode.
-                play(useShuffleMode ? musicPlaylistPermutation[0] : 0);
-            } else {
-                // Go to next if music player queue is empty but files are in the general queue.
-                next();
-            }
-        }
-    } else {
-        auto queue = xPlayerBluOSControls::controls()->queue();
-        // Do we autoplay.
-        autoPlay = autoPlay && ((queue.empty()) && (musicPlayerState == State::StopState));
-        // Add tracks to queue.
-        for (auto i = queue.size(); i < musicPlaylistRemote.size(); ++i) {
-            xPlayerBluOSControls::controls()->addQueue(musicPlaylistRemote[i]);
-        }
-        // Play if autoplay is enabled.
-        if (musicRemoteAutoNext) {
-            emit currentState(musicPlayerState = xMusicPlayer::PlayingState);
-            xPlayerBluOSControls::controls()->next();
-            musicRemoteAutoNext = false;
-        } else if (autoPlay) {
-            emit currentState(musicPlayerState = xMusicPlayer::PlayingState);
-            xPlayerBluOSControls::controls()->play();
-        }
-    }
-    // Allow shuffle mode to be enabled.
-    emit allowShuffleMode(true);
-}
 
-void xMusicPlayer::moveQueueTracks(qsizetype fromIndex, qsizetype toIndex) {
-    if (useShuffleMode) {
-        return;
-    }
-    if (fromIndex == toIndex) {
-        return;
-    }
-    qDebug() << "xMusicPlayer::moveQueueTracks: from " << fromIndex << " to " << toIndex;
-    // Move the elements in our list.
-    if (fromIndex < toIndex) {
-        for (auto index = fromIndex+1; index < toIndex; ++index) {
-            std::swap(musicPlaylistEntries[index-1], musicPlaylistEntries[index]);
-        }
-        // Adjust toIndex since element removed changes to toIndex position.
-        musicPlaylist.move(fromIndex, toIndex-1);
-    } else {
-        for (auto index = fromIndex; index > toIndex; --index) {
-            std::swap(musicPlaylistEntries[index], musicPlaylistEntries[index-1]);
-        }
-        musicPlaylist.move(fromIndex, toIndex);
-    }
-    // Update playlist.
-    if ((fromIndex >= musicCurrentIndex) || (toIndex >= musicCurrentIndex)) {
-        // No action needed for playbin3, it will just continue playing.
-    }
-    // Update queue list.
-    auto entryObject = std::get<2>(musicPlaylistEntries[musicCurrentIndex]);
-    emit currentTrack(musicCurrentIndex, entryObject->getArtistName(), entryObject->getAlbumName(), entryObject->getTrackName(),
-                      entryObject->getBitrate(), entryObject->getSampleRate(), entryObject->getBitsPerSample(), {});
-}
 
-void xMusicPlayer::dequeueTrack(qsizetype index) {
-    // We do not allow deque tracks if in shuffle mode.
-    if (useShuffleMode) {
-        return;
-    }
-    if (musicLibrary->isLocal()) {
-        // Determine the index of the currently played song.
-        auto currentIndex = musicCurrentIndex;
-        // Remove the selected track from the playlist and entries.
-        musicPlaylist.removeAt(index);
-        musicPlaylistEntries.erase(musicPlaylistEntries.begin()+index);
-        // Special handling if the current track is to be removed
-        if (index == currentIndex) {
-            // Determine the state of the music player.
-            auto state = musicPlayerState;
-            // We need to stop everything because we are deleting the currently played track
-            stop();
-            // We do not need to signal an update on the state because we did not change it overall.
-            if (state == State::PlayingState) {
-                play(currentIndex);
-            }
-        } else if (index < currentIndex) {
-            musicCurrentIndex--;
-        }
-    } else {
-        // Remove the selected track from the remote playlist and entries.
-        musicPlaylistRemote.removeAt(index);
-        musicPlaylistEntries.erase(musicPlaylistEntries.begin()+index);
-        xPlayerBluOSControls::controls()->removeQueue(index);
-    }
-}
 
-void xMusicPlayer::clearQueue() {
-    // Stop the music player and clear its state.
-    emit currentState(musicPlayerState = State::StopState);
-    if (musicLibrary->isLocal()) {
-        stop();
-        emit allowShuffleMode(true);
-    } else {
-        xPlayerBluOSControls::controls()->clearQueue();
-        xPlayerBluOSControls::controls()->stop();
-        emit allowShuffleMode(false);
-    }
-    // Remove entries from the playlists.
-    musicPlaylistEntries.clear();
-    musicPlaylistRemote.clear();
-    musicPlaylist.clear();
-    musicCurrentRemote.clear();
-    // Reset played.
-    resetPlayed();
-    // Reset current and next index.
-    musicCurrentIndex = -1;
-    musicNextIndex = -1;
-}
 
-void xMusicPlayer::loadQueueFromPlaylist(const QString& name) {
-    // Load the playlist from the database.
-    auto playlistEntries = xPlayerDatabase::database()->getMusicPlaylist(name);
-    clearQueue();
-    // Add given tracks to the playlist and to the musicPlaylistEntries data structure.
-    for (auto entry = playlistEntries.begin(); entry != playlistEntries.end(); ++entry) {
-        // Split up tuple
-        const auto& [entryArtist, entryAlbum, entryTrackName] = *entry;
-        auto entryObject = musicLibrary->getTrackEntry(entryArtist, entryAlbum, entryTrackName);
-        if (entryObject == nullptr) {
-            // Remove invalid entries from the list.
-            playlistEntries.erase(entry);
-            continue;
-        }
-        auto queueSource = QUrl::fromLocalFile(entryObject->getUrl().toLocalFile());
-        if (queueSource.isValid()) {
-            musicPlaylistEntries.emplace_back(entryArtist, entryAlbum, entryObject);
-            musicPlaylist.push_back(queueSource);
-        } else {
-            // Remove invalid entries from the list.
-            playlistEntries.erase(entry);
-        }
-    }
-    emit playlist(playlistEntries);
-    finishedQueueTracks(false);
-}
 
-void xMusicPlayer::loadQueueFromTag(const QString& tag, bool extend) {
-    // Load the playlist from the database.
-    auto taggedEntries = xPlayerDatabase::database()->getAllForTag(tag);
-    if (!extend) {
-        clearQueue();
-    }
-    // Add given tracks to the playlist and to the musicPlaylistEntries data structure.
-    for (auto entry = taggedEntries.begin(); entry != taggedEntries.end(); ++entry) {
-        // Split up tuple
-        const auto& [entryArtist, entryAlbum, entryTrackName] = *entry;
-        auto entryObject = musicLibrary->getTrackEntry(entryArtist, entryAlbum, entryTrackName);
-        if (entryObject == nullptr) {
-            // Remove invalid entries from the list.
-            taggedEntries.erase(entry);
-            continue;
-        }
-        if ((extend) && (std::find_if(musicPlaylistEntries.begin(), musicPlaylistEntries.end(),
-                                      [entryObject](const std::tuple<QString,QString,xMusicLibraryTrackEntry*>& entry) {
-                                          return (std::get<2>(entry) == entryObject);
-                                      }) != musicPlaylistEntries.end())) {
-            continue;
-        }
-        auto queueSource = QUrl::fromLocalFile(entryObject->getUrl().toLocalFile());
-        if (queueSource.isValid()) {
-            musicPlaylistEntries.emplace_back(entryArtist, entryAlbum, entryObject);
-            musicPlaylist.push_back(queueSource);
-        } else {
-            // Remove invalid entries from the list.
-            taggedEntries.erase(entry);
-        }
-    }
-    // Update tagged entries if we extend.
-    if (extend) {
-        taggedEntries.clear();
-        for (const auto& entry : musicPlaylistEntries) {
-            auto entryObject = std::get<2>(entry);
-            taggedEntries.emplace_back(entryObject->getArtistName(),
-                                                       entryObject->getAlbumName(),
-                                                       entryObject->getTrackName());
-        }
-    }
-    emit playlist(taggedEntries);
-    finishedQueueTracks(false);
-}
-
-void xMusicPlayer::saveQueueToPlaylist(const QString& name) {
-    // Store the current queue to the database.
-    // First convert to database format.
-    std::vector<std::tuple<QString,QString,QString>> databasePlaylistEntries;
-    for (const auto& [artist, album, trackEntry] : musicPlaylistEntries) {
-        databasePlaylistEntries.emplace_back(artist, album, trackEntry->getTrackName());
-    }
-    auto saved = xPlayerDatabase::database()->updateMusicPlaylist(name, databasePlaylistEntries);
-    emit playlistState(name, saved);
-}
 
 void xMusicPlayer::reInitialize() {
     if (musicLibrary->isLocal()) {
@@ -499,32 +255,6 @@ void xMusicPlayer::aboutToFinish() {
     }
 }
 
-void xMusicPlayer::playerStatus(const QString& path, qsizetype index, qint64 position, const QString& quality) {
-    // Translate updates from the BluOS player. Index will be incorrect for shuffle mode.
-    if (musicPlaylistRemote.value(index) != path) {
-        index = musicPlaylistRemote.indexOf(path);
-    }
-    if ((index >= 0) && (index < static_cast<qsizetype>(musicPlaylistEntries.size()))) {
-        if ((musicCurrentRemote != path) || (musicCurrentIndex != index)) {
-            // Update currently played remote track.
-            musicCurrentRemote = path;
-            auto [artist, album, entryObject] = musicPlaylistEntries[index];
-            // Reset played. We have a new track.
-            resetPlayed();
-            musicCurrentDuration = entryObject->getLength();
-            emit currentTrackLength(musicCurrentDuration);
-            emit currentTrack(index, artist, album, entryObject->getTrackName(), entryObject->getBitrate(),
-                              entryObject->getSampleRate(), entryObject->getBitsPerSample(), quality);
-            // Update current index.
-            musicCurrentIndex = index;
-        }
-        if (!musicPlayedRecorded) {
-            // Update played.
-            updatePlayed(position);
-        }
-        emit currentTrackPlayed(position);
-    }
-}
 
 void xMusicPlayer::resetPlayed() {
     musicCurrentPosition = 0;

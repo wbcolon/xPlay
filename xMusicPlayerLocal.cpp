@@ -14,6 +14,7 @@
 #include "xMusicPlayerLocal.h"
 #include "xMusicLibrary.h"
 #include "xMusicLibraryTrackEntry.h"
+#include "xPlayerBluOSControl.h"
 #include "xMusicPlayer.h"
 #include "xPlayerDatabase.h"
 #include "xPlayerPulseAudioControls.h"
@@ -222,7 +223,6 @@ void xMusicPlayerLocal::clearQueue() {
     // Remove entries from the playlists.
     musicPlaylistEntries.clear();
     musicPlaylist.clear();
-    musicCurrentRemote.clear();
     // Reset played.
     resetPlayed();
     // Reset current and next index.
@@ -443,6 +443,14 @@ void xMusicPlayerLocal::loadQueueFromTag(const QString& tag, bool extend) {
     }
     emit playlist(taggedEntries);
     finishedQueueTracks(false);
+}
+
+void xMusicPlayerLocal::playerStatus(const QString& path, qsizetype index, qint64 position, const QString& quality) {
+    // BluOS status updates are not applicable for local playback.
+    Q_UNUSED(path);
+    Q_UNUSED(index);
+    Q_UNUSED(position);
+    Q_UNUSED(quality);
 }
 
 void xMusicPlayerLocal::reInitialize() {

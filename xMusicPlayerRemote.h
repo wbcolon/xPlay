@@ -178,6 +178,11 @@ protected slots:
      * @param quality the quality of track as string.
      */
     void playerStatus(const QString& path, qsizetype index, qint64 position, const QString& quality) override;
+
+protected:
+    QStringList musicPlaylistRemote;
+    QString musicCurrentRemote;
+    bool musicRemoteAutoNext;
 };
 
 #endif

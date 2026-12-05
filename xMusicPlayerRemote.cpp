@@ -21,7 +21,7 @@ xMusicPlayerRemote::xMusicPlayerRemote(xMusicLibrary* library, QObject* parent):
         xMusicPlayer(library, parent) {
     // Connect status update from BluOS player.
     connect(xPlayerBluOSControls::controls(), &xPlayerBluOSControls::playerStatus, this, &xMusicPlayerRemote::playerStatus);
-    connect(xPlayerBluOSControls::controls(), &xPlayerBluOSControls::playerStopped, this, &xMusicPlayer::stop);
+    connect(xPlayerBluOSControls::controls(), &xPlayerBluOSControls::playerStopped, this, &xMusicPlayerRemote::stop);
 }
 
 xMusicPlayerRemote::~xMusicPlayerRemote() {

@@ -170,6 +170,17 @@ public slots:
 
 protected slots:
     /**
+     * Handle the status of the BluOS player.
+     *
+     * BluOS status updates are not applicable for local playback.
+     *
+     * @param path the path of the currently played track.
+     * @param index the index in the playlist.
+     * @param position the currently play portion of the song in ms.
+     * @param quality the quality of track as string.
+     */
+    void playerStatus(const QString& path, qsizetype index, qint64 position, const QString& quality) override;
+    /**
      * Possibly reinitialize the music player when we switch music libraries.
      */
     void reInitialize() override;
