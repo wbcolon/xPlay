@@ -100,6 +100,7 @@ set(xPlay_sources
         xMusicPlayer.cpp
         xMusicPlayerLocal.cpp
         xMusicPlayerRemote.cpp
+        xMusicPlayerProxy.cpp
         xMoviePlayer.cpp
         xPlayerArtistInfo.cpp
         xPlayerConfigurationDialog.cpp

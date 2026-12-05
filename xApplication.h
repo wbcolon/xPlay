@@ -16,6 +16,7 @@
 
 #include "xMusicLibrary.h"
 #include "xMusicPlayer.h"
+#include "xMusicPlayerProxy.h"
 #include "xMainMusicWidget.h"
 #include "xMovieLibrary.h"
 #include "xMoviePlayer.h"
