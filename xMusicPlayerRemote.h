@@ -178,6 +178,12 @@ protected slots:
      * @param quality the quality of track as string.
      */
     void playerStatus(const QString& path, qsizetype index, qint64 position, const QString& quality) override;
+    /**
+     * Hand the URL of the next track to the player for gapless playback.
+     *
+     * Not applicable for the remote (BluOS) player.
+     */
+    void aboutToFinish() override;
 
 protected:
     QStringList musicPlaylistRemote;

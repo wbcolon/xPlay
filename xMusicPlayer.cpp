@@ -157,10 +157,6 @@ void xMusicPlayer::currentTrackSource(const QUrl& current) {
     }
 }
 
-void xMusicPlayer::aboutToFinish() {
-    // The base implementation is empty; the local pipeline handles about-to-finish in
-    // xMusicPlayerLocal via its own callback.
-}
 
 
 void xMusicPlayer::resetPlayed() {

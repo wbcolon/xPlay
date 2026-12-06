@@ -295,7 +295,7 @@ public slots:
      * Triggered by the "about-to-finish" signal of the GStreamer pipeline. The next URL is
      * only handed over if the sample rate and the bits per sample do not change.
      */
-    virtual void aboutToFinish();
+    virtual void aboutToFinish() = 0;
 
 public:
     /**
