@@ -181,10 +181,6 @@ void xMusicPlayerProxy::updateDatabase(qsizetype index) {
     musicPlayerImpl->updateDatabase(index);
 }
 
-void xMusicPlayerProxy::aboutToFinish() {
-    musicPlayerImpl->aboutToFinish();
-}
-
 void xMusicPlayerProxy::resetPlayed() {
     musicPlayerImpl->resetPlayed();
 }

@@ -289,14 +289,6 @@ public slots:
      * @param index the position of the track in the queue.
      */
     virtual void updateDatabase(qsizetype index);
-    /**
-     * Hand the URL of the next track to the player for gapless playback.
-     *
-     * Triggered by the "about-to-finish" signal of the GStreamer pipeline. The next URL is
-     * only handed over if the sample rate and the bits per sample do not change.
-     */
-    virtual void aboutToFinish() = 0;
-
 public:
     /**
      * Reset played indicator variables.

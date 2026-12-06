@@ -203,7 +203,6 @@ protected slots:
     /**
      * Hand the URL of the next track to the player for gapless playback.
      */
-    void aboutToFinish() override;
 
 protected:
     /**

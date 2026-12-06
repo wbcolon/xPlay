@@ -291,10 +291,6 @@ void xMusicPlayerRemote::setVolume(int vol) {
     xPlayerBluOSControls::controls()->setVolume(vol);
 }
 
-void xMusicPlayerRemote::aboutToFinish() {
-    // Gapless about-to-finish is a GStreamer feature; not applicable for the remote player.
-}
-
 void xMusicPlayerRemote::playerStatus(const QString& path, qsizetype index, qint64 position, const QString& quality) {
     // Translate updates from the BluOS player. Index will be incorrect for shuffle mode.
     if (musicPlaylistRemote.value(index) != path) {
