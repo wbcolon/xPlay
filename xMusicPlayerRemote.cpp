@@ -159,16 +159,6 @@ void xMusicPlayerRemote::clearQueue() {
     return false;
 }
 
-void xMusicPlayerRemote::saveQueueToPlaylist(const QString& name) {
-    // Store the current queue to the database.
-    // First convert to database format.
-    std::vector<std::tuple<QString,QString,QString>> databasePlaylistEntries;
-    for (const auto& [artist, album, trackEntry] : musicPlaylistEntries) {
-        databasePlaylistEntries.emplace_back(artist, album, trackEntry->getTrackName());
-    }
-    auto saved = xPlayerDatabase::database()->updateMusicPlaylist(name, databasePlaylistEntries);
-    emit playlistState(name, saved);
-}
 
 void xMusicPlayerRemote::loadQueueFromTag(const QString& tag, bool extend) {
     // Load the playlist from the database.

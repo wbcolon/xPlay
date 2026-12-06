@@ -185,7 +185,7 @@ public slots:
      *
      * @param name the name for the playlist.
      */
-    virtual void saveQueueToPlaylist(const QString& name) = 0;
+    virtual void saveQueueToPlaylist(const QString& name);
     /**
      * Load the playlist with tagged songs from the database.
      *

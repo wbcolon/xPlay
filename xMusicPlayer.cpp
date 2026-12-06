@@ -184,3 +184,14 @@ void xMusicPlayer::loadQueueFromPlaylist(const QString& name) {
 }
 
 
+
+void xMusicPlayer::saveQueueToPlaylist(const QString& name) {
+    // Store the current queue to the database.
+    // First convert to database format.
+    std::vector<std::tuple<QString,QString,QString>> databasePlaylistEntries;
+    for (const auto& [artist, album, trackEntry] : musicPlaylistEntries) {
+        databasePlaylistEntries.emplace_back(artist, album, trackEntry->getTrackName());
+    }
+    auto saved = xPlayerDatabase::database()->updateMusicPlaylist(name, databasePlaylistEntries);
+    emit playlistState(name, saved);
+}

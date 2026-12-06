@@ -113,9 +113,6 @@ void xMusicPlayerProxy::loadQueueFromPlaylist(const QString& name) {
     musicPlayerImpl->loadQueueFromPlaylist(name);
 }
 
-void xMusicPlayerProxy::saveQueueToPlaylist(const QString& name) {
-    musicPlayerImpl->saveQueueToPlaylist(name);
-}
 
 void xMusicPlayerProxy::loadQueueFromTag(const QString& tag, bool extend) {
     musicPlayerImpl->loadQueueFromTag(tag, extend);

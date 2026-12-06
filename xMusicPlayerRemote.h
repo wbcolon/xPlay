@@ -97,11 +97,6 @@ public slots:
      */
     void clearQueue() override;
     /**
-     * Save the current playlist to the database
-     *
-     * @param name the name for the playlist.
-     */
-    void saveQueueToPlaylist(const QString& name) override;
     /**
      * Load the playlist with tagged songs from the database.
      *
