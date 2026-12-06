@@ -52,14 +52,6 @@ xMusicPlayer::xMusicPlayer(xMusicLibrary* library, QObject* parent):
 xMusicPlayer::~xMusicPlayer() {
 }
 
-
-
-
-
-
-
-
-
 void xMusicPlayer::reInitialize() {
     if (musicLibrary->isLocal()) {
         emit allowShuffleMode(true);
@@ -156,8 +148,6 @@ void xMusicPlayer::currentTrackSource(const QUrl& current) {
         musicCurrentIndex = index;
     }
 }
-
-
 
 void xMusicPlayer::resetPlayed() {
     musicCurrentPosition = 0;
