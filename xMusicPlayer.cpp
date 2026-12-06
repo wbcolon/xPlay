@@ -183,7 +183,48 @@ void xMusicPlayer::loadQueueFromPlaylist(const QString& name) {
     finishedQueueTracks(false);
 }
 
-
+void xMusicPlayer::loadQueueFromTag(const QString& tag, bool extend) {
+    // Load the playlist from the database.
+    auto taggedEntries = xPlayerDatabase::database()->getAllForTag(tag);
+    if (!extend) {
+        clearQueue();
+    }
+    // Add given tracks to the playlist and to the musicPlaylistEntries data structure.
+    for (auto entry = taggedEntries.begin(); entry != taggedEntries.end(); ++entry) {
+        // Split up tuple
+        const auto& [entryArtist, entryAlbum, entryTrackName] = *entry;
+        auto entryObject = musicLibrary->getTrackEntry(entryArtist, entryAlbum, entryTrackName);
+        if (entryObject == nullptr) {
+            // Remove invalid entries from the list.
+            taggedEntries.erase(entry);
+            continue;
+        }
+        if ((extend) && (std::find_if(musicPlaylistEntries.begin(), musicPlaylistEntries.end(),
+                                      [entryObject](const std::tuple<QString,QString,xMusicLibraryTrackEntry*>& entry) {
+                                          return (std::get<2>(entry) == entryObject);
+                                      }) != musicPlaylistEntries.end())) {
+            continue;
+                                      }
+        if (addTrackToQueue(entryArtist, entryAlbum, entryObject)) {
+            musicPlaylistEntries.emplace_back(entryArtist, entryAlbum, entryObject);
+        } else {
+            // Remove invalid entries from the list.
+            taggedEntries.erase(entry);
+        }
+    }
+    // Update tagged entries if we extend.
+    if (extend) {
+        taggedEntries.clear();
+        for (const auto& entry : musicPlaylistEntries) {
+            auto entryObject = std::get<2>(entry);
+            taggedEntries.emplace_back(entryObject->getArtistName(),
+                                                       entryObject->getAlbumName(),
+                                                       entryObject->getTrackName());
+        }
+    }
+    emit playlist(taggedEntries);
+    finishedQueueTracks(false);
+}
 
 void xMusicPlayer::saveQueueToPlaylist(const QString& name) {
     // Store the current queue to the database.

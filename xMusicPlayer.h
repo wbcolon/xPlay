@@ -192,7 +192,7 @@ public slots:
      * @param tag the tag name as a string.
      * @param extend extend the playlist if true, replace it otherwise.
      */
-    virtual void loadQueueFromTag(const QString& tag, bool extend) = 0;
+    virtual void loadQueueFromTag(const QString& tag, bool extend);
     /**
      * Play or pause depending on the current media player state.
      */

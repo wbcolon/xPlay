@@ -103,7 +103,6 @@ public slots:
      */
     void loadQueueFromPlaylist(const QString& name) override;
     /**
-    /**
      * Load the playlist with tagged songs from the database.
      *
      * @param tag the tag name as a string.
