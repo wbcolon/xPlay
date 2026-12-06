@@ -302,24 +302,6 @@ public:
      * Reset played indicator variables.
      */
     virtual void resetPlayed(); // virtual so derived classes can provide their own played tracking
-    /**
-     * Compute a permutation for 0...elements-1. Allow for a fixed starting index.
-     *
-     * @param elements the number of elements for the permutation.
-     * @param startIndex the fixed starting index if >= 0.
-     * @return a vector containing a random permutation of 0...elements-1.
-     */
-    static QVector<qsizetype> computePermutation(qsizetype elements, qsizetype startIndex);
-    /**
-     * Extend a given permutation by keeping the initial permutation to extendIndex.
-     *
-     * @param permutation The current permutation used. Contains extendIndex.
-     * @param elements the new number of elements for the permutation.
-     * @param extendIndex the index up to the permutation is used in the extended permutation.
-     * @return a vector containing an extended random permutation of 0...elements-1.
-     */
-    static QVector<qsizetype> extendPermutation(const QVector<qsizetype>& permutation, qsizetype elements, qsizetype extendIndex);
-
     xPlayerPulseAudioControls* pulseAudioControls;
     xMusicLibrary* musicLibrary;
     std::vector<std::tuple<QString,QString,xMusicLibraryTrackEntry*>> musicPlaylistEntries;
