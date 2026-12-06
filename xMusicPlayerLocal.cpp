@@ -27,6 +27,10 @@
 
 xMusicPlayerLocal::xMusicPlayerLocal(xMusicLibrary* library, QObject* parent):
         xMusicPlayer(library, parent) {
+
+    // Initialize GStreamer.
+    gst_init(nullptr, nullptr);
+
     // Set up the GStreamer media player.
     musicPlayer = gst_element_factory_make("playbin3", "playbin3");
     if (!musicPlayer) {
@@ -67,11 +71,11 @@ xMusicPlayerLocal::xMusicPlayerLocal(xMusicLibrary* library, QObject* parent):
 
     // Handle bus messages.
     GstBus* bus = gst_element_get_bus(musicPlayer);
-    gst_bus_add_watch(bus, xMusicPlayer::gst_BusWatchCallback, this);
+    gst_bus_add_watch(bus, xMusicPlayerLocal::gst_BusWatchCallback, this);
     gst_object_unref(bus);
 
     // Connect about-to-finish for gapless playback.
-    g_signal_connect(musicPlayer, "about-to-finish", G_CALLBACK(xMusicPlayer::gst_AboutToFinishCallback), this);
+    g_signal_connect(musicPlayer, "about-to-finish", G_CALLBACK(xMusicPlayerLocal::gst_AboutToFinishCallback), this);
 }
 
 xMusicPlayerLocal::~xMusicPlayerLocal() {
@@ -451,6 +455,54 @@ void xMusicPlayerLocal::playerStatus(const QString& path, qsizetype index, qint6
     Q_UNUSED(index);
     Q_UNUSED(position);
     Q_UNUSED(quality);
+}
+
+void xMusicPlayerLocal::gst_AboutToFinishCallback(GstElement*, gpointer user_data) {
+    auto player = static_cast<xMusicPlayerLocal*>(user_data);
+    player->aboutToFinish();
+}
+
+gboolean xMusicPlayerLocal::gst_BusWatchCallback(GstBus*, GstMessage* msg, gpointer user_data) {
+    auto player = static_cast<xMusicPlayerLocal*>(user_data);
+    switch (GST_MESSAGE_TYPE(msg)) {
+        case GST_MESSAGE_EOS:
+            // Handle EOS by moving to the next track if not already handled by about-to-finish.
+            // - EOS used in cases where the sample rate and/or bits per sample has changed.
+            player->musicNextIndex = player->musicCurrentIndex;
+            player->next();
+            break;
+        case GST_MESSAGE_ERROR: {
+            GError* err;
+            gchar* debug;
+            gst_message_parse_error(msg, &err, &debug);
+            qCritical() << "GStreamer error: " << err->message;
+            g_error_free(err);
+            g_free(debug);
+            player->stop();
+            break;
+        }
+        case GST_MESSAGE_STREAM_START: {
+            // Update current track index only when the stream starts.
+            player->musicCurrentIndex = player->musicNextIndex;
+            player->currentTrackSource(player->musicPlaylist[player->musicCurrentIndex]);
+            break;
+        }
+        case GST_MESSAGE_STATE_CHANGED: {
+            if (GST_MESSAGE_SRC(msg) == GST_OBJECT(player->musicPlayer)) {
+                GstState old_state, new_state, pending_state;
+                gst_message_parse_state_changed(msg, &old_state, &new_state, &pending_state);
+                if (new_state == GST_STATE_PLAYING) {
+                    emit player->currentState(player->musicPlayerState = State::PlayingState);
+                } else if (new_state == GST_STATE_PAUSED && pending_state == GST_STATE_VOID_PENDING) {
+                    emit player->currentState(player->musicPlayerState = State::PauseState);
+                }
+            }
+            break;
+        }
+        default:
+            break;
+    }
+    return TRUE;
 }
 
 void xMusicPlayerLocal::reInitialize() {

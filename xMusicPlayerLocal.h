@@ -16,6 +16,9 @@
 
 #include "xMusicPlayer.h"
 
+#include <gst/gst.h>
+#include <gst/pbutils/pbutils.h>
+
 class xMusicPlayerLocal: public xMusicPlayer {
     Q_OBJECT
 
@@ -237,6 +240,29 @@ protected:
      * @return a vector containing an extended random permutation of 0...elements-1.
      */
     static QVector<qsizetype> extendPermutation(const QVector<qsizetype>& permutation, qsizetype elements, qsizetype extendIndex);
+
+protected:
+    /**
+     * Callback function triggered when the "about-to-finish" signal is emitted by a GStreamer element.
+     *
+     * @param user_data A pointer to user-defined data, expected to be an instance of xMusicPlayerLocal.
+     */
+    static void gst_AboutToFinishCallback(GstElement*, gpointer user_data);
+    /**
+     * Callback function invoked by GStreamer for handling various bus messages.
+     *
+     * @param bus The GStreamer bus that delivered the message.
+     * @param msg The GStreamer message being processed.
+     * @param userData A pointer to user-defined data, expected to be a pointer
+     *                 to the xMusicPlayerLocal instance.
+     * @return gboolean Returns TRUE to indicate successful processing of the message.
+     */
+    static gboolean gst_BusWatchCallback(GstBus*, GstMessage*, gpointer userData);
+
+    // Local-only members, moved from the base class during the cleanup iteration.
+    GstElement* musicPlayer;
+    GstDiscoverer* musicDiscoverer;
+    QTimer* musicTimer;
 };
 
 #endif
