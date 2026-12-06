@@ -97,12 +97,6 @@ public slots:
      */
     void clearQueue() override;
     /**
-     * Load the playlist from the database and add it to the queue.
-     *
-     * @param name the name for the playlist.
-     */
-    void loadQueueFromPlaylist(const QString& name) override;
-    /**
      * Save the current playlist to the database
      *
      * @param name the name for the playlist.
@@ -184,6 +178,19 @@ protected slots:
     void reInitialize() override;
 
 protected:
+    /**
+     * Add the given track to the remote queue data structures.
+     *
+     * Called by the shared queue loading functions in xMusicPlayer for every resolved track.
+     *
+     * @param artist the artist name for the track.
+     * @param album the album name for the track.
+     * @param trackEntry the track entry to add to the queue.
+     * @return true if the track was added to the queue, false otherwise.
+     */
+    bool addTrackToQueue(const QString& artist, const QString& album, xMusicLibraryTrackEntry* trackEntry) override;
+
+
     QStringList musicPlaylistRemote;
     QString musicCurrentRemote;
     bool musicRemoteAutoNext;

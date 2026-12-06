@@ -100,12 +100,6 @@ public slots:
      */
     void clearQueue() override;
     /**
-     * Load the playlist from the database and add it to the queue.
-     *
-     * @param name the name for the playlist.
-     */
-    void loadQueueFromPlaylist(const QString& name) override;
-    /**
      * Save the current playlist to the database
      *
      * @param name the name for the playlist.
@@ -220,6 +214,17 @@ protected slots:
 
 protected:
     /**
+     * Add the given track to the local queue data structures.
+     *
+     * Called by the shared queue loading functions in xMusicPlayer for every resolved track.
+     *
+     * @param artist the artist name for the track.
+     * @param album the album name for the track.
+     * @param trackEntry the track entry to add to the queue.
+     * @return true if the track was added to the queue, false otherwise.
+     */
+    bool addTrackToQueue(const QString& artist, const QString& album, xMusicLibraryTrackEntry* trackEntry) override;
+    /**
      * Reset played indicator variables.
      */
     void resetPlayed() override;
@@ -240,8 +245,6 @@ protected:
      * @return a vector containing an extended random permutation of 0...elements-1.
      */
     static QVector<qsizetype> extendPermutation(const QVector<qsizetype>& permutation, qsizetype elements, qsizetype extendIndex);
-
-protected:
     /**
      * Callback function triggered when the "about-to-finish" signal is emitted by a GStreamer element.
      *
@@ -258,6 +261,7 @@ protected:
      * @return gboolean Returns TRUE to indicate successful processing of the message.
      */
     static gboolean gst_BusWatchCallback(GstBus*, GstMessage*, gpointer userData);
+
 
     // Local-only members, moved from the base class during the cleanup iteration.
     GstElement* musicPlayer;

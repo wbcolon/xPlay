@@ -234,31 +234,18 @@ void xMusicPlayerLocal::clearQueue() {
     musicNextIndex = -1;
 }
 
-void xMusicPlayerLocal::loadQueueFromPlaylist(const QString& name) {
-    // Load the playlist from the database.
-    auto playlistEntries = xPlayerDatabase::database()->getMusicPlaylist(name);
-    clearQueue();
-    // Add given tracks to the playlist and to the musicPlaylistEntries data structure.
-    for (auto entry = playlistEntries.begin(); entry != playlistEntries.end(); ++entry) {
-        // Split up tuple
-        const auto& [entryArtist, entryAlbum, entryTrackName] = *entry;
-        auto entryObject = musicLibrary->getTrackEntry(entryArtist, entryAlbum, entryTrackName);
-        if (entryObject == nullptr) {
-            // Remove invalid entries from the list.
-            playlistEntries.erase(entry);
-            continue;
-        }
-        auto queueSource = QUrl::fromLocalFile(entryObject->getUrl().toLocalFile());
+bool xMusicPlayerLocal::addTrackToQueue(const QString& artist, const QString& album, xMusicLibraryTrackEntry* trackEntry) {
+    Q_UNUSED(artist);
+    Q_UNUSED(album);
+
+    if (trackEntry) {
+        auto queueSource = QUrl::fromLocalFile(trackEntry->getUrl().toLocalFile());
         if (queueSource.isValid()) {
-            musicPlaylistEntries.emplace_back(entryArtist, entryAlbum, entryObject);
             musicPlaylist.push_back(queueSource);
-        } else {
-            // Remove invalid entries from the list.
-            playlistEntries.erase(entry);
+            return true;
         }
     }
-    emit playlist(playlistEntries);
-    finishedQueueTracks(false);
+    return false;
 }
 
 void xMusicPlayerLocal::saveQueueToPlaylist(const QString& name) {

@@ -180,7 +180,3 @@ void xMusicPlayerProxy::updatePlayed(qint64 pos) {
 void xMusicPlayerProxy::updateDatabase(qsizetype index) {
     musicPlayerImpl->updateDatabase(index);
 }
-
-void xMusicPlayerProxy::resetPlayed() {
-    musicPlayerImpl->resetPlayed();
-}

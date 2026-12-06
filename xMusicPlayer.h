@@ -179,7 +179,7 @@ public slots:
      *
      * @param name the name for the playlist.
      */
-    virtual void loadQueueFromPlaylist(const QString& name) = 0;
+    virtual void loadQueueFromPlaylist(const QString& name);
     /**
      * Save the current playlist to the database
      *
@@ -289,11 +289,23 @@ public slots:
      * @param index the position of the track in the queue.
      */
     virtual void updateDatabase(qsizetype index);
-public:
+
+protected:
     /**
      * Reset played indicator variables.
      */
     virtual void resetPlayed(); // virtual so derived classes can provide their own played tracking
+    /**
+     * Add the given track to the backend specific queue data structures.
+     *
+     * @param artist the artist name for the track.
+     * @param album the album name for the track.
+     * @param trackEntry the track entry to add to the queue.
+     * @return true if the track was added to the queue, false otherwise.
+     */
+    virtual bool addTrackToQueue(const QString& artist, const QString& album, xMusicLibraryTrackEntry* trackEntry);
+
+
     xPlayerPulseAudioControls* pulseAudioControls;
     xMusicLibrary* musicLibrary;
     std::vector<std::tuple<QString,QString,xMusicLibraryTrackEntry*>> musicPlaylistEntries;

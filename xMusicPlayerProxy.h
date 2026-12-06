@@ -204,12 +204,6 @@ protected slots:
      * Hand the URL of the next track to the player for gapless playback.
      */
 
-protected:
-    /**
-     * Reset played indicator variables.
-     */
-    void resetPlayed() override;
-
 private:
     /**
      * Install the given implementation as the active one. The old implementation is

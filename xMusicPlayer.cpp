@@ -148,4 +148,39 @@ void xMusicPlayer::resetPlayed() {
     musicPlayedIndex = -1;
 }
 
+bool xMusicPlayer::addTrackToQueue(const QString& artist, const QString& album, xMusicLibraryTrackEntry* trackEntry) {
+    Q_UNUSED(artist);
+    Q_UNUSED(album);
+    Q_UNUSED(trackEntry);
+
+    throw std::runtime_error("xMusicPlayer::addTrackToQueue not implemented");
+}
+
+// The shared implementation dispatches through the protected onTrackQueued hook; the
+// concrete hook implementations in the derived classes call the queue data structure accessors.
+void xMusicPlayer::loadQueueFromPlaylist(const QString& name) {
+    // Load the playlist from the database.
+    auto playlistEntries = xPlayerDatabase::database()->getMusicPlaylist(name);
+    clearQueue();
+    // Add given tracks to the playlist and to the musicPlaylistEntries data structure.
+    for (auto entry = playlistEntries.begin(); entry != playlistEntries.end(); ++entry) {
+        // Split up tuple
+        const auto& [entryArtist, entryAlbum, entryTrackName] = *entry;
+        auto entryObject = musicLibrary->getTrackEntry(entryArtist, entryAlbum, entryTrackName);
+        if (entryObject == nullptr) {
+            // Remove invalid entries from the list.
+            playlistEntries.erase(entry);
+            continue;
+        }
+        if (addTrackToQueue(entryArtist, entryAlbum, entryObject)) {
+            musicPlaylistEntries.emplace_back(entryArtist, entryAlbum, entryObject);
+        } else {
+            // Remove invalid entries from the list.
+            playlistEntries.erase(entry);
+        }
+    }
+    emit playlist(playlistEntries);
+    finishedQueueTracks(false);
+}
+
 

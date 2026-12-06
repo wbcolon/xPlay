@@ -148,25 +148,15 @@ void xMusicPlayerRemote::clearQueue() {
     musicNextIndex = -1;
 }
 
-void xMusicPlayerRemote::loadQueueFromPlaylist(const QString& name) {
-    // Load the playlist from the database.
-    auto playlistEntries = xPlayerDatabase::database()->getMusicPlaylist(name);
-    clearQueue();
-    // Add given tracks to the playlist and to the musicPlaylistEntries data structure.
-    for (auto entry = playlistEntries.begin(); entry != playlistEntries.end(); ++entry) {
-        // Split up tuple
-        const auto& [entryArtist, entryAlbum, entryTrackName] = *entry;
-        auto entryObject = musicLibrary->getTrackEntry(entryArtist, entryAlbum, entryTrackName);
-        if (entryObject == nullptr) {
-            // Remove invalid entries from the list.
-            playlistEntries.erase(entry);
-            continue;
-        }
-        musicPlaylistEntries.emplace_back(entryArtist, entryAlbum, entryObject);
-        musicPlaylistRemote.push_back(entryObject->getTrackPath());
+[[nodiscard]] bool xMusicPlayerRemote::addTrackToQueue(const QString& artist, const QString& album, xMusicLibraryTrackEntry* trackEntry) {
+    Q_UNUSED(artist);
+    Q_UNUSED(album);
+
+    if (trackEntry) {
+        musicPlaylistRemote.push_back(trackEntry->getTrackPath());
+        return true;
     }
-    emit playlist(playlistEntries);
-    finishedQueueTracks(false);
+    return false;
 }
 
 void xMusicPlayerRemote::saveQueueToPlaylist(const QString& name) {
