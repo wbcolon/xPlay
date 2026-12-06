@@ -25,6 +25,9 @@ xMusicPlayerRemote::xMusicPlayerRemote(xMusicLibrary* library, QObject* parent):
 }
 
 xMusicPlayerRemote::~xMusicPlayerRemote() {
+    // Stop the BluOS player and its status polling timer when switching away
+    // from the remote player (e.g. when the proxy installs the local implementation).
+    xPlayerBluOSControls::controls()->stop();
 }
 
 qsizetype xMusicPlayerRemote::getVolume() const {
