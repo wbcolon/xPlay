@@ -1,0 +1,23 @@
+# Build directories
+ai-debug-build/
+BUILD/
+cmake-build-*/
+
+# CMake artifacts
+Makefile
+cmake_install.cmake
+xPlay.dbp
+
+# CMake/Qt IDE leftovers
+.cmake/
+.qt/
+
+# Runtime files
+xPlay.db
+
+# Editor backups
+*~
+*.swp
+
+# Generated configuration header (created from xPlayerConfig.h.in at configure time)
+xPlayerConfig.h

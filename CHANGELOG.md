@@ -4,6 +4,12 @@
 
 - Switched to QT6. 
 - Switched back to phonon-kde for music and movie player due to wayland issues.
+- Refactored the music player: xMusicPlayer became an abstract base class, with
+  xMusicPlayerLocal (GStreamer based) and xMusicPlayerRemote (BluOS based) as
+  concrete implementations. xMusicPlayerProxy acts as a facade that forwards all
+  calls to the active implementation and switches between local and remote at
+  runtime based on the configuration.
+- Fixed BluOS status polling continuing after switching from remote to local playback.
 - TODO: no support for visualization.
 - TODO: wayland performance not optimal (use xwayland instead).
 

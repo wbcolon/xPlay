@@ -294,6 +294,12 @@ void xMusicPlayerRemote::setVolume(int vol) {
     xPlayerBluOSControls::controls()->setVolume(vol);
 }
 
+void xMusicPlayerRemote::reInitialize() {
+    // Remote playback uses the BluOS player: shuffle mode is disabled for the local queue.
+    emit allowShuffleMode(false);
+    emit currentVolume(xPlayerBluOSControls::controls()->getVolume());
+}
+
 void xMusicPlayerRemote::playerStatus(const QString& path, qsizetype index, qint64 position, const QString& quality) {
     // Translate updates from the BluOS player. Index will be incorrect for shuffle mode.
     if (musicPlaylistRemote.value(index) != path) {

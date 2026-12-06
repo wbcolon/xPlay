@@ -259,7 +259,7 @@ public slots:
     /**
      * Possibly reinitialize the music player when we switch music libraries.
      */
-    virtual void reInitialize();
+    virtual void reInitialize() = 0;
     /**
      * Update the player widget for the track the given source belongs to.
      *

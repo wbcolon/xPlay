@@ -52,15 +52,6 @@ xMusicPlayer::xMusicPlayer(xMusicLibrary* library, QObject* parent):
 xMusicPlayer::~xMusicPlayer() {
 }
 
-void xMusicPlayer::reInitialize() {
-    if (musicLibrary->isLocal()) {
-        emit allowShuffleMode(true);
-        emit currentVolume(xPlayerPulseAudioControls::controls()->getVolume());
-    } else {
-        emit allowShuffleMode(false);
-        emit currentVolume(xPlayerBluOSControls::controls()->getVolume());
-    }
-}
 
 void xMusicPlayer::currentTrackDuration(qint64 duration) {
     emit currentTrackLength(duration);
