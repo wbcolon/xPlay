@@ -10,6 +10,9 @@
   calls to the active implementation and switches between local and remote at
   runtime based on the configuration.
 - Fixed BluOS status polling continuing after switching from remote to local playback.
+- Refactored duplicated queue handling: loadQueueFromPlaylist(), saveQueueToPlaylist()
+  and loadQueueFromTag() are now shared implementations in the xMusicPlayer base class;
+  the backend specific part is delegated to the protected onTrackQueued() hook.
 - TODO: no support for visualization.
 - TODO: wayland performance not optimal (use xwayland instead).
 

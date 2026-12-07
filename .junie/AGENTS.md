@@ -55,11 +55,18 @@
           both functionality and interface behavior.
     
     **Strategy:**
-        1. **Plan the interface**: Define the new class structure and interfaces. Iterate with the user until approved before proceeding.
+        1. **Plan the interface**: Define the new class structure and interfaces. Consider the consequences of interface changes to the remaining
+           code base of the project. Present the proposed changes in a table that compares the old class structure and interface to the new
+           class structure and interface. Changes in the access (private, protected, public) to member variables or functions have to be
+           highlighted. Iterate with the user by incorporating suggestions until approved before proceeding. This step is a planning only step with
+           no code changes.
         2. **Establish the structure**: Create the new class structure that compiles and links. The focus is on getting the interface
            framework in place, not the functionality. This provides a working foundation before adding complexity.
-        3. **Add functionality**: Implement the actual functionality of the original classes using the preserved source as reference.
-           Compile incrementally to minimize debugging complexity.
+        3. **Add functionality**: Analyze the functionality of the original classes and break up the necessary changes into smaller chunks.
+           These chunks should be grouped based on the dependencies of the functionality with other interface functions. Find chunks that depend only on functionality 
+           within the chunk itself or other chunks. Iterate over these chunks of functionality, starting with the fewest dependencies until the
+           the actual functionality of the original classes is achieved. Use the preserved original source as reference. Compile incrementally 
+           to minimize debugging complexity.
     
     **Iteration:**
         - Go back to earlier steps if issues arise. Explain the reasoning for any regression to the user.
