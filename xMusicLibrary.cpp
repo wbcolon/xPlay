@@ -194,8 +194,11 @@ void xMusicLibrary::scanForArtistAndAlbum(const QString& artistName, const QStri
                 artistAlbumTracks = artistAlbum->getTracks();
             }
         }
+    } catch (const std::exception& e) {
+        qCritical() << "Exception in scanForArtistAndAlbum for" << artistName << albumName << ":" << e.what();
+        artistAlbumTracks.clear();
     } catch (...) {
-        // Clear list on error
+        qCritical() << "Unknown exception in scanForArtistAndAlbum for" << artistName << albumName;
         artistAlbumTracks.clear();
     }
     musicLibraryLock.unlock();
@@ -207,15 +210,19 @@ void xMusicLibrary::scanAllAlbumsForArtist(const QString& artistName) {
     musicLibraryLock.lock();
     QList<std::pair<QString,std::vector<xMusicLibraryTrackEntry*>>> artistAlbumsTracks;
     try {
-        auto artist = musicLibraryArtistsMap[artistName];
-        if (artist) {
-            auto artistAlbums = artist->getAlbums();
+        auto artist = musicLibraryArtistsMap.find(artistName);
+        if (artist != musicLibraryArtistsMap.end()) {
+            auto artistAlbums = artist->second->getAlbums();
             for (auto album : artistAlbums) {
                 album->scan();
                 artistAlbumsTracks.push_back(std::make_pair(album->getAlbumName(), album->getTracks()));
             }
         }
+    } catch (const std::exception& e) {
+        qCritical() << "Exception in scanAllAlbumsForArtist for" << artistName << ":" << e.what();
+        artistAlbumsTracks.clear();
     } catch (...) {
+        qCritical() << "Unknown exception in scanAllAlbumsForArtist for" << artistName;
         artistAlbumsTracks.clear();
     }
     musicLibraryLock.unlock();
@@ -227,9 +234,9 @@ void xMusicLibrary::scanAllAlbumsForArtist(const QString& artistName, const xMus
     musicLibraryLock.lock();
     QList<std::pair<QString,std::vector<xMusicLibraryTrackEntry*>>> artistAlbumsTracks;
     try {
-        auto artist = musicLibraryArtistsMap[artistName];
-        if (artist) {
-            auto artistAlbums = filterAlbums(artist, filter);
+        auto artist = musicLibraryArtistsMap.find(artistName);
+        if (artist != musicLibraryArtistsMap.end()) {
+            auto artistAlbums = filterAlbums(artist->second, filter);
             for (auto album : artistAlbums) {
                 auto albumTracks = filterTracks(album, filter);
                 if (!albumTracks.empty()) {
@@ -237,7 +244,11 @@ void xMusicLibrary::scanAllAlbumsForArtist(const QString& artistName, const xMus
                 }
             }
         }
+    } catch (const std::exception& e) {
+        qCritical() << "Exception in scanAllAlbumsForArtist with filter for" << artistName << ":" << e.what();
+        artistAlbumsTracks.clear();
     } catch (...) {
+        qCritical() << "Unknown exception in scanAllAlbumsForArtist with filter for" << artistName;
         artistAlbumsTracks.clear();
     }
     musicLibraryLock.unlock();
@@ -262,9 +273,11 @@ void xMusicLibrary::scanAllAlbumsForListArtists(const QStringList& listArtists) 
             // Add empty list if artist name is invalid.
             listTracks.push_back(std::make_pair(artistName, artistAlbumsTracks));
         }
+    } catch (const std::exception& e) {
+        qCritical() << "Exception in scanAllAlbumsForListArtists: scanning error for" << listArtists.front() << ":" << e.what();
+        listTracks.clear();
     } catch (...) {
-        // Clear everything on exception.
-        qCritical() << "xMusicLibrary::scanAllAlbumsForListArtists: scanning error.";
+        qCritical() << "Unknown exception in scanAllAlbumsForListArtists: scanning error";
         listTracks.clear();
     }
     musicLibraryLock.unlock();
@@ -277,10 +290,10 @@ void xMusicLibrary::scanAllAlbumsForListArtists(const QStringList& listArtists, 
     QList<std::pair<QString,QList<std::pair<QString,std::vector<xMusicLibraryTrackEntry*>>>>> listTracks;
     try {
         for (const auto& artistName : listArtists) {
-            auto artist = musicLibraryArtistsMap[artistName];
-            if (artist) {
-                QList<std::pair<QString,std::vector<xMusicLibraryTrackEntry*>>> artistAlbumsTracks;
-                auto artistAlbums = filterAlbums(artist, filter);
+            QList<std::pair<QString,std::vector<xMusicLibraryTrackEntry*>>> artistAlbumsTracks;
+            auto artist = musicLibraryArtistsMap.find(artistName);
+            if (artist != musicLibraryArtistsMap.end()) {
+                auto artistAlbums = filterAlbums(artist->second, filter);
                 for (auto album: artistAlbums) {
                     auto albumTracks = filterTracks(album, filter);
                     if (!albumTracks.empty()) {
@@ -292,9 +305,11 @@ void xMusicLibrary::scanAllAlbumsForListArtists(const QStringList& listArtists, 
                 }
             }
         }
+    } catch (const std::exception& e) {
+        qCritical() << "Exception in scanAllAlbumsForListArtists with filter: scanning error for" << listArtists.front() << ":" << e.what();
+        listTracks.clear();
     } catch (...) {
-        // Clear everything on exception.
-        qCritical() << "xMusicLibrary::scanAllAlbumsForListArtists: scanning error.";
+        qCritical() << "Unknown exception in scanAllAlbumsForListArtists with filter: scanning error";
         listTracks.clear();
     }
     musicLibraryLock.unlock();
@@ -305,18 +320,26 @@ void xMusicLibrary::scanAllAlbumsForListArtists(const QStringList& listArtists, 
 xMusicLibraryTrackEntry* xMusicLibrary::getTrackEntry(const QString& artistName, const QString& albumName, const QString& trackName) {
     musicLibraryLock.lock();
     try {
-        auto artistAlbum = musicLibraryArtistsMap[artistName]->getAlbum(albumName);
+        auto artistIter = musicLibraryArtistsMap.find(artistName);
+        if (artistIter == musicLibraryArtistsMap.end()) {
+            musicLibraryLock.unlock();
+            return nullptr;
+        }
+        
+        auto artistAlbum = artistIter->second->getAlbum(albumName);
         if (artistAlbum) {
             artistAlbum->scan();
             for (auto track : artistAlbum->getTracks()) {
-                if (track->getTrackName() == trackName) {
+                if (track && track->getTrackName() == trackName) {
                     musicLibraryLock.unlock();
                     return track;
                 }
             }
         }
+    } catch (const std::exception& e) {
+        qCritical() << "Exception in getTrackEntry for" << artistName << albumName << trackName << ":" << e.what();
     } catch (...) {
-        // ignore any errors.
+        qCritical() << "Unknown exception in getTrackEntry for" << artistName << albumName << trackName;
     }
     musicLibraryLock.unlock();
     return nullptr;
@@ -383,6 +406,7 @@ void xMusicLibrary::scanThread() {
     // Initialize scanning progress.
     emit scanningProgress(0);
     // Fill vector and map
+    size_t noScannedArtists = 0;
     for (const auto& [artistUrl, artistPath, artistName, length] : artistEntries) {
         qDebug() << "scanThread: artistUrl: " << artistUrl;
         // Is the scanning thread interrupted.
@@ -397,6 +421,11 @@ void xMusicLibrary::scanThread() {
         auto artist = new xMusicLibraryArtistEntry(artistName, artistUrl, this);
         // Scan albums for the current artist.
         artist->scan();
+        // Report the scanning progress of the scanned artists.
+        ++noScannedArtists;
+        if (!artistEntries.empty()) {
+            emit scanningProgress(static_cast<int>(noScannedArtists * 100 / artistEntries.size()));
+        }
         // Only add the artist is we have albums.
         if (artist->getNoOfAlbums() > 0) {
             musicLibraryArtists.emplace_back(artist);

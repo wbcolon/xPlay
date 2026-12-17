@@ -169,6 +169,9 @@ void xPlayerListWidget::addListItems(const std::vector<xMusicLibraryTrackEntry*>
 }
 
 void xPlayerListWidget::addListItems(const QList<std::pair<QString, std::vector<xMusicLibraryTrackEntry*>>>& entries) {
+    if (entries.isEmpty()) {
+        return;
+    }
     int maxFiles = 0;
     for (const auto& entry : entries) {
         maxFiles += static_cast<int>(entry.second.size());
@@ -182,8 +185,10 @@ void xPlayerListWidget::addItemWidgetsWorker(const QList<std::pair<QString, std:
     addListItems(entriesIterator->second, entriesIterator->first);
     currentFiles += static_cast<int>(entriesIterator->second.size());
     emit itemWidgetsProgress(currentFiles, maxFiles);
-    if (entriesIterator != entries.end()) {
-        auto nextEntriesIterator = ++entriesIterator;
+    // Advance before the bounds check: only schedule another round if a valid
+    // entry remains, otherwise the scheduled call would dereference end().
+    auto nextEntriesIterator = std::next(entriesIterator);
+    if (nextEntriesIterator != entries.end()) {
         QTimer::singleShot(50, [=]() { emit itemWidgetsIterate(entries, nextEntriesIterator, currentFiles, maxFiles); });
     }
 }
@@ -363,8 +368,8 @@ void xPlayerListWidget::dragEnterEvent(QDragEnterEvent* event) {
 void xPlayerListWidget::dropEvent(QDropEvent* event) {
     if (dragDropItems) {
         if (event) {
-            auto dropPosition = event->posF();
-            auto dragDropToItem = itemAt(event->pos());
+            auto dropPosition = event->position();
+            auto dragDropToItem = itemAt(dropPosition.toPoint());
             if (dragDropToItem) {
                 auto dropItemRect = visualItemRect(dragDropToItem);
                 dragDropToIndex = indexOfTopLevelItem(dragDropToItem);
@@ -380,7 +385,7 @@ void xPlayerListWidget::dropEvent(QDropEvent* event) {
                 dragDropToIndex = topLevelItemCount();
             }
             auto adjustedEvent = new QDropEvent(dropPosition, event->possibleActions(), event->mimeData(),
-                                                event->mouseButtons(), event->keyboardModifiers(), event->type());
+                                                event->buttons(), event->modifiers(), event->type());
             QTreeWidget::dropEvent(adjustedEvent);
             emit dragDrop(dragDropFromIndex, dragDropToIndex);
         }

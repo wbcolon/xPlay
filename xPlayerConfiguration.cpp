@@ -32,6 +32,8 @@ const QString xPlayerConfiguration_UseLLTag {"xPlay/UseLLTag" }; // NOLINT
 const QString xPlayerConfiguration_LLTag {"xPlay/LLTag" }; // NOLINT
 const QString xPlayerConfiguration_MusicViewSelectors { "xPlay/MusicViewSelectors" }; // NOLINT
 const QString xPlayerConfiguration_MusicViewFilters { "xPlay/MusicViewFilters" }; // NOLINT
+const QString xPlayerConfiguration_MusicViewVisualization { "xPlay/MusicViewVisualization" }; // NOLINT
+const QString xPlayerConfiguration_MusicViewVisualizationMode { "xPlay/MusicViewVisualizationMode" }; // NOLINT
 const QString xPlayerConfiguration_RotelWidget { "xPlay/RotelWidget" }; // NOLINT
 const QString xPlayerConfiguration_RotelNetworkAddress { "xPlay/RotelNetworkAddress" }; // NOLINT
 const QString xPlayerConfiguration_RotelNetworkPort { "xPlay/RotelNetworkPort" }; // NOLINT
@@ -55,6 +57,8 @@ const QString xPlayerConfiguration_DatabaseMovieOverlay { "xPlay/DatabaseMovieOv
 const QString xPlayerConfiguration_DatabaseMoviePlayed { "xPlay/DatabaseMoviePlayed" }; // NOLINT
 const QString xPlayerConfiguration_WebsiteZoomFactor { "xPlay/WebsiteZoomFactor" }; // NOLINT
 const QString xPlayerConfiguration_WebsiteUserAgent { "xPlay/WebsiteUserAgent" }; // NOLINT
+const QString xPlayerConfiguration_VisualizationPresetPath { "xPlay/VisualizationPresetPath" }; // NOLINT
+const QString xPlayerConfiguration_VisualizationPreset { "xPlay/VisualizationPreset" }; // NOLINT
 
 // Configuration defaults.
 const bool xPlayerConfiguration_UseMusicLibraryBluOS_Default = false; // NOLINT
@@ -64,6 +68,9 @@ const QString xPlayerConfiguration_MusicLibraryTags_Default { "[ballads] [epics]
 const QString xPlayerConfiguration_LLTag_Default {"/usr/bin/lltag" }; // NOLINT
 const bool xPlayerConfiguration_MusicViewSelectors_Default = true; // NOLINT
 const bool xPlayerConfiguration_MusicViewFilters_Default = false; // NOLINT
+const bool xPlayerConfiguration_MusicViewVisualization_Default = false; // NOLINT
+const int xPlayerConfiguration_MusicViewVisualizationMode_Default = 0; // NOLINT
+const QString xPlayerConfiguration_VisualizationPresetPath_Default { "/usr/share/projectM/presets" }; // NOLINT
 const QString xPlayerConfiguration_MovieLibraryExtensions_Default { ".mkv .mp4 .avi .mov .wmv" }; // NOLINT
 const QString xPlayerConfiguration_MovieAudioDeviceId_Default { "pulse" }; // NOLINT
 const bool xPlayerConfiguration_MovieViewFilters_Default = true; // NOLINT
@@ -123,6 +130,10 @@ void xPlayerConfiguration::setMusicLibraryBluOS(const QString& url) {
 
 void xPlayerConfiguration::useMusicLibraryBluOS(bool enabled) {
     if (enabled != useMusicLibraryBluOS()) {
+        // Disable visualization if we enable the BluOS player library.
+        if (enabled) {
+            setMusicViewVisualization(false);
+        }
         settings->setValue(xPlayerConfiguration_UseMusicLibraryBluOS, enabled);
         settings->sync();
         emit updatedUseMusicLibraryBluOS();
@@ -182,6 +193,27 @@ void xPlayerConfiguration::setMusicViewFilters(bool visible) {
         settings->setValue(xPlayerConfiguration_MusicViewFilters, visible);
         settings->sync();
         emit updatedMusicViewFilters();
+    }
+}
+
+void xPlayerConfiguration::setMusicViewVisualization(bool visible) {
+    // Visualization is disabled for BluOS player libraries.
+    if (useMusicLibraryBluOS()) {
+        emit updatedMusicViewVisualization();
+        return;
+    }
+    if (visible != getMusicViewVisualization()) {
+        settings->setValue(xPlayerConfiguration_MusicViewVisualization, visible);
+        settings->sync();
+        emit updatedMusicViewVisualization();
+    }
+}
+
+void xPlayerConfiguration::setMusicViewVisualizationMode(int mode) {
+    if (mode != getMusicViewVisualizationMode()) {
+        settings->setValue(xPlayerConfiguration_MusicViewVisualizationMode, mode);
+        settings->sync();
+        emit updatedMusicViewVisualizationMode();
     }
 }
 
@@ -467,6 +499,16 @@ bool xPlayerConfiguration::getMusicViewFilters() {
     return settings->value(xPlayerConfiguration_MusicViewFilters, xPlayerConfiguration_MusicViewFilters_Default).toBool();
 }
 
+bool xPlayerConfiguration::getMusicViewVisualization() {
+    return settings->value(xPlayerConfiguration_MusicViewVisualization,
+                           xPlayerConfiguration_MusicViewVisualization_Default).toBool();
+}
+
+int xPlayerConfiguration::getMusicViewVisualizationMode() {
+    return settings->value(xPlayerConfiguration_MusicViewVisualizationMode,
+                           xPlayerConfiguration_MusicViewVisualizationMode_Default).toInt();
+}
+
 bool xPlayerConfiguration::rotelWidget() {
     return settings->value(xPlayerConfiguration_RotelWidget, true).toBool();
 }
@@ -474,7 +516,29 @@ bool xPlayerConfiguration::rotelWidget() {
 std::pair<QString,int> xPlayerConfiguration::getRotelNetworkAddress() {
     return std::make_pair(settings->value(xPlayerConfiguration_RotelNetworkAddress, "").toString(),
                           settings->value(xPlayerConfiguration_RotelNetworkPort, "").toInt());
+}
 
+QString xPlayerConfiguration::getVisualizationPresetPath() {
+    return settings->value(xPlayerConfiguration_VisualizationPresetPath,
+                           xPlayerConfiguration_VisualizationPresetPath_Default).toString();
+}
+
+QString xPlayerConfiguration::getVisualizationPreset() {
+    return settings->value(xPlayerConfiguration_VisualizationPreset, "").toString();
+}
+
+void xPlayerConfiguration::setVisualizationPresetPath(const QString& path) {
+    if (path != getVisualizationPresetPath()) {
+        settings->setValue(xPlayerConfiguration_VisualizationPresetPath, path);
+        settings->sync();
+    }
+}
+
+void xPlayerConfiguration::setVisualizationPreset(const QString& preset) {
+    if (preset != getVisualizationPreset()) {
+        settings->setValue(xPlayerConfiguration_VisualizationPreset, preset);
+        settings->sync();
+    }
 }
 
 QStringList xPlayerConfiguration::getMovieLibraryTagAndDirectory() {
@@ -676,6 +740,8 @@ void xPlayerConfiguration::updatedConfiguration() {
     emit updatedMusicLibraryTags();
     emit updatedMusicViewSelectors();
     emit updatedMusicViewFilters();
+    emit updatedMusicViewVisualization();
+    emit updatedMusicViewVisualizationMode();
     emit updatedRotelNetworkAddress();
     emit updatedMovieLibraryTagsAndDirectories();
     emit updatedMovieLibraryExtensions();

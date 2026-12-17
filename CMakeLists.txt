@@ -19,7 +19,7 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 # Default flags for all builds.
-set(CMAKE_CXX_FLAGS "-Wall -Wextra -pthread -pedantic -Wno-deprecated-declarations -I/usr/local/include")
+set(CMAKE_CXX_FLAGS "-Wall -Wextra -pthread -pedantic")
 # Additional flags for 'Debug' build.
 set(CMAKE_CXX_FLAGS_DEBUG "-ggdb -fno-omit-frame-pointer -DXPLAY_APP_NAME=\\\"xPlayDebug\\\"")
 # Additional flags for 'Release' build.
@@ -39,7 +39,6 @@ find_package(Qt6OpenGL REQUIRED)
 find_package(Qt6OpenGLWidgets REQUIRED)
 find_package(Qt6WebEngineWidgets REQUIRED)
 find_package(Qt6Test REQUIRED)
-find_package(Phonon4Qt6)
 find_package(boost_system REQUIRED)
 find_package(SQLite3)
 find_package(CURL)
@@ -61,9 +60,57 @@ set(CMAKE_REQUIRED_INCLUDES "${PALIB_INCLUDE_DIRS}")
 set(CMAKE_REQUIRED_CFLAGS "${PALIB_CFLAGS}")
 set(CMAKE_REQUIRED_LIBRARIES "${PALIB_LIBRARIES}")
 
+pkg_check_modules(MPV mpv REQUIRED)
+set(CMAKE_REQUIRED_INCLUDES "${MPV_INCLUDE_DIRS}")
+set(CMAKE_REQUIRED_CFLAGS "${MPV_CFLAGS}")
+set(CMAKE_REQUIRED_LIBRARIES "${MPV_LIBRARIES}")
+
 pkg_check_modules(GSTREAMER gstreamer-1.0 REQUIRED)
 pkg_check_modules(GSTREAMER_AUDIO gstreamer-audio-1.0 REQUIRED)
 pkg_check_modules(GSTREAMER_PBUTILS gstreamer-pbutils-1.0 REQUIRED)
+
+# projectM: the visualization requires projectM 4. First check for a system
+# installation; if none is available, build the bundled source in third_party.
+# The bundled source is cloned automatically when missing.
+find_path(PROJECTM4_INCLUDE_DIR projectM-4/projectM.h)
+find_library(PROJECTM4_LIBRARY NAMES projectM)
+if(PROJECTM4_INCLUDE_DIR AND PROJECTM4_LIBRARY)
+    message(STATUS "Using system-installed projectM 4: ${PROJECTM4_LIBRARY}")
+    set(PROJECTM4_TARGET "")
+else()
+    message(STATUS "projectM 4 not found. Building the bundled source in third_party/projectM-4.")
+    set(PROJECTM4_SOURCE_DIR ${PROJECT_SOURCE_DIR}/third_party/projectM-4)
+    set(PROJECTM4_SOURCE_URL "https://github.com/projectM-visualizer/projectm.git")
+    # Pin the bundled projectM source to a release tag for reproducible builds.
+    set(PROJECTM4_SOURCE_TAG "v4.1.8")
+    if(NOT EXISTS ${PROJECTM4_SOURCE_DIR}/CMakeLists.txt)
+        message(STATUS "Cloning projectM source (${PROJECTM4_SOURCE_TAG}) from ${PROJECTM4_SOURCE_URL} ...")
+        execute_process(
+                COMMAND git clone --depth 1 --branch ${PROJECTM4_SOURCE_TAG} --recursive ${PROJECTM4_SOURCE_URL} ${PROJECTM4_SOURCE_DIR}
+                RESULT_VARIABLE PROJECTM4_CLONE_RESULT
+                OUTPUT_QUIET ERROR_QUIET)
+        if(NOT PROJECTM4_CLONE_RESULT EQUAL 0)
+            message(FATAL_ERROR "Failed to clone projectM source into ${PROJECTM4_SOURCE_DIR}. Please clone it manually.")
+        endif()
+    endif()
+    # Ensure the bundled submodules are checked out.
+    if(EXISTS ${PROJECTM4_SOURCE_DIR}/.gitmodules)
+        execute_process(
+                COMMAND git submodule update --init --recursive
+                WORKING_DIRECTORY ${PROJECTM4_SOURCE_DIR}
+                OUTPUT_QUIET ERROR_QUIET)
+    endif()
+    # Build projectM as part of this project. Only the C API and the core
+    # library are needed; installation, tests and optional UIs are disabled.
+    set(ENABLE_INSTALL OFF CACHE BOOL "" FORCE)
+    set(ENABLE_PLAYLIST OFF CACHE BOOL "" FORCE)
+    set(ENABLE_SDL_UI OFF CACHE BOOL "" FORCE)
+    set(ENABLE_CXX_INTERFACE OFF CACHE BOOL "" FORCE)
+    set(BUILD_TESTING OFF CACHE BOOL "" FORCE)
+    set(BUILD_SHARED_LIBS ON CACHE BOOL "" FORCE)
+    add_subdirectory(${PROJECTM4_SOURCE_DIR} ${PROJECT_BINARY_DIR}/projectM-4 EXCLUDE_FROM_ALL)
+    set(PROJECTM4_TARGET projectM)
+endif()
 
 set(QT_USE_QTMULTIMEDIA TRUE)
 set(QT_USE_QTMULTIMEDIAWIDGETS TRUE)
@@ -74,6 +121,7 @@ include_directories(${SQLITE3_INCLUDE_DIRS})
 add_definitions(${PUGIXML_CFLAGS})
 add_definitions(${TAGLIB_CFLAGS})
 add_definitions(${PALIB_CFLAGS})
+add_definitions(${MPV_CFLAGS})
 add_definitions(${GSTREAMER_CFLAGS})
 add_definitions(${GSTREAMER_AUDIO_CFLAGS})
 add_definitions(${GSTREAMER_PBUTILS_CFLAGS})
@@ -92,6 +140,9 @@ set(xPlay_sources
         xPlayerConfiguration.cpp
         xPlayerDatabase.cpp
         xMusicPlayer.cpp
+        xMusicPlayerLocal.cpp
+        xMusicPlayerRemote.cpp
+        xMusicPlayerProxy.cpp
         xMoviePlayer.cpp
         xPlayerArtistInfo.cpp
         xPlayerConfigurationDialog.cpp
@@ -117,6 +168,7 @@ set(xPlay_sources
         xMainMovieWidget.cpp
         xMainStreamingWidget.cpp
         xMainMobileSyncWidget.cpp
+        xPlayerVisualizationWidget.cpp
         xApplication.cpp
         xPlayerDBus.cpp)
 
@@ -129,6 +181,7 @@ set(xPlay_libraries
         curl
         ${PUGIXML_LIBRARIES}
         ${PALIB_LIBRARIES} pulse-simple
+        ${MPV_LIBRARIES}
         ${GSTREAMER_LIBRARIES}
         ${GSTREAMER_AUDIO_LIBRARIES}
         ${GSTREAMER_PBUTILS_LIBRARIES})
@@ -141,15 +194,32 @@ if (USE_TESTS)
             tests/test_xMusicLibrary.cpp
             tests/test_xMovieLibrary.cpp
             tests/test_xPlayerRotelControls.cpp
+            tests/test_xMusicPlayerLocalTap.cpp
             tests/test_xPlay.cpp)
-    target_link_libraries(test_xPlay Qt6::Test ${xPlay_libraries})
+    target_link_libraries(test_xPlay PUBLIC Qt6::Test ${xPlay_libraries})
+    # Link projectM 4. When built from the bundled source, link against the
+    # projectM target; otherwise link against the system installation.
+    if(PROJECTM4_TARGET)
+        target_link_libraries(test_xPlay PUBLIC ${PROJECTM4_TARGET})
+    else()
+        target_link_libraries(test_xPlay PUBLIC ${PROJECTM4_LIBRARY})
+        target_include_directories(test_xPlay PUBLIC ${PROJECTM4_INCLUDE_DIR})
+    endif()
 else()
     add_executable(xPlay
             ${xPlay_sources}
             xPlay.cpp
             xPlay.qrc
             )
-    target_link_libraries(xPlay ${xPlay_libraries})
+    target_link_libraries(xPlay PUBLIC ${xPlay_libraries})
+    # Link projectM 4. When built from the bundled source, link against the
+    # projectM target; otherwise link against the system installation.
+    if(PROJECTM4_TARGET)
+        target_link_libraries(xPlay PUBLIC ${PROJECTM4_TARGET})
+    else()
+        target_link_libraries(xPlay PUBLIC ${PROJECTM4_LIBRARY})
+        target_include_directories(xPlay PUBLIC ${PROJECTM4_INCLUDE_DIR})
+    endif()
     target_include_directories(xPlay PUBLIC "${PROJECT_BINARY_DIR}")
     install(TARGETS ${PROJECT_NAME} DESTINATION ${CMAKE_INSTALL_BINDIR})
 endif()

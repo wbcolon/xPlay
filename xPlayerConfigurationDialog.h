@@ -55,6 +55,10 @@ private slots:
      */
     void openMusicLibraryDirectory();
     /**
+     * Open a dialog in order to select a visualization preset directory.
+     */
+    void openVisualizationPresetDirectory();
+    /**
      * Open a dialog in order to select a movie library directory.
      */
     void openMovieLibraryDirectory();
@@ -144,6 +148,7 @@ private:
     QLineEdit* musicLibraryBluOSWidget;
     QLineEdit* musicLibraryExtensionsWidget;
     QLineEdit* musicLibraryAlbumSelectorsWidget;
+    QLineEdit* musicVisualizationPresetDirectoryWidget;
     QLineEdit* musicLibraryTagsWidget;
     QLineEdit* musicLibraryTaggingLLTagWidget;
     QPushButton* musicLibraryTaggingLLTagOpenButton;

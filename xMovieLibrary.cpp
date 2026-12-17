@@ -94,8 +94,10 @@ void xMovieLibraryScanning::run() {
                     qDebug() << "xMovieLibrary: movie: " << QString::fromStdString(entryPath.filename());
                 }
             }
+        } catch (const std::exception& e) {
+            qCritical() << "xMovieLibrary: directory not found: " << QString::fromStdString(baseDirectory.second.generic_string()) << ":" << e.what();
         } catch (...) {
-            qCritical() << "xMovieLibrary: directory not found: " << QString::fromStdString(baseDirectory.second.generic_string());
+            qCritical() << "xMovieLibrary: Unknown error in directory scan for: " << QString::fromStdString(baseDirectory.second.generic_string());
         }
     }
     // Create list of tags. Some debugging output.
@@ -148,10 +150,23 @@ void xMovieLibrary::scanForTag(const QString& tag) {
 
 void xMovieLibrary::scanForTagAndDirectory(const QString& tag, const QString& dir) {
     try {
-        emit scannedMovies((*movieFiles)[tag][dir]);
+        auto tagPos = movieFiles->find(tag);
+        if (tagPos != movieFiles->end()) {
+            auto dirPos = tagPos->second.find(dir);
+            if (dirPos != tagPos->second.end()) {
+                emit scannedMovies(dirPos->second);
+            } else {
+                // Directory doesn't exist, emit empty list
+                emit scannedMovies({});
+            }
+        } else {
+            // Tag doesn't exist, emit empty list
+            emit scannedMovies({});
+        }
+    } catch (const std::exception& e) {
+        qCritical() << "Scanning Error for tag: " << tag << ", directory " << dir << ":" << e.what();
     } catch (...) {
-        // Ignore any error. Do not update UI.
-        qCritical() << "Scanning Error for tag: " << tag << ", directory " << dir;
+        qCritical() << "Unknown scanning error for tag: " << tag << ", directory " << dir;
     }
 }
 
@@ -177,9 +192,22 @@ void xMovieLibrary::scanListOfEntries(const std::list<std::tuple<QString, QStrin
             currentTag = entryTag;
             currentDirectory = entryDirectory;
             try {
-                currentMovies = (*movieFiles)[currentTag][currentDirectory];
+                auto tagPos = movieFiles->find(currentTag);
+                if (tagPos != movieFiles->end()) {
+                    auto dirPos = tagPos->second.find(currentDirectory);
+                    if (dirPos != tagPos->second.end()) {
+                        currentMovies = dirPos->second;
+                    } else {
+                        currentMovies.clear();
+                    }
+                } else {
+                    currentMovies.clear();
+                }
+            } catch (const std::exception& e) {
+                qCritical() << "Error retrieving movies for tag: " << currentTag << ", directory: " << currentDirectory << ":" << e.what();
+                currentMovies.clear();
             } catch (...) {
-                // Clear if not found.
+                qCritical() << "Unknown error retrieving movies for tag: " << currentTag << ", directory: " << currentDirectory;
                 currentMovies.clear();
             }
         }

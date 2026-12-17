@@ -98,6 +98,15 @@ xPlayerArtistInfo::xPlayerArtistInfo(QWidget* parent, Qt::WindowFlags flags):
     urlView->page()->setZoomFactor(zoomFactor);
 }
 
+void xPlayerArtistInfo::showEvent(QShowEvent* e) {
+    QWidget::showEvent(e);
+    // The web engine rendering surface may go black when this widget becomes
+    // the current page of the stacked widget while a QOpenGLWidget exists in
+    // the same window. Force a repaint of the web view to re-establish the
+    // rendering surface.
+    urlView->repaint();
+}
+
 void xPlayerArtistInfo::show(const QString& artist) {
     if (artist.isEmpty()) {
         return;

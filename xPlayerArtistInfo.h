@@ -20,6 +20,7 @@
 #include <QPushButton>
 #include <QComboBox>
 #include <QAction>
+#include <QShowEvent>
 #include <QWebEngineView>
 
 class xPlayerArtistInfo:public QWidget {
@@ -28,6 +29,17 @@ class xPlayerArtistInfo:public QWidget {
 public:
     explicit xPlayerArtistInfo(QWidget* parent=nullptr, Qt::WindowFlags flags=Qt::WindowFlags());
     ~xPlayerArtistInfo() override = default;
+
+protected:
+    /**
+     * Called when the widget is shown. The web engine rendering surface may
+     * go black when the widget becomes the current page of the stacked
+     * widget while a QOpenGLWidget exists in the same window. Force a
+     * repaint to re-establish the surface.
+     *
+     * @param e the show event.
+     */
+    void showEvent(QShowEvent* e) override;
 
 public slots:
     /**

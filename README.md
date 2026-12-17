@@ -68,14 +68,15 @@ overwritten and previous movie file is not accessible.
 ### GStreamer
 
 The GStreamer output supports gapless playback and is using a pipewire output. The original Phonon/KDE backend was
-removed due to issues and the workarounds required. It is basically deprecated. The QMediaPlayer object is not used 
-for audio output due to missing support for gapless playback.
+removed due to issues and the workarounds required; QMediaPlayer is not used for audio output either, due to missing
+support for gapless playback.
 
 
-### QMediaPlayer
+### libmpv
 
-The QMediaPlayer object is used for movie playback. The missing movie chapter detection of QMediaPlayer is done
-using ffprobe on the movie file. The ffprobe output is then parsed and used to emulate the chapters in the movie file.
+The movie playback is based on the libmpv library rendering into an OpenGL widget. The missing movie chapter
+detection is done using ffprobe on the movie file. The ffprobe output is then parsed and used to emulate the
+chapters in the movie file.
 
 
 ### PulseAudio
@@ -164,20 +165,21 @@ as well as the balance (from -5 to +5).
 
 #### Visualization
 
-**TODO:** The music visualization is currently not supported for Qt6.
-
 ![Screenshot Music View (visualization)(1)](screenshots/xplay_screenshot_music_view_09.png)
 ![Screenshot Music View (visualization)(2)](screenshots/xplay_screenshot_music_view_091.png)
 ![Screenshot Music View (visualization)(3)](screenshots/xplay_screenshot_music_view_092.png)
 
-A music visualization based on projectM is available and can be activated via the *Visualization* entry of the 
-settings menu on the right side. The *Visualization Mode* allows you to select the central window or a small window mode.
+A music visualization based on projectM 4 is available and can be activated via the *Visualization* entry of the 
+settings menu on the right side. The *Visualization Mode* allows you to select the big window or a small window mode.
 The visualization (when activated) is displayed whenever the music player is playing and the artist info view is
 currently not activated. The visualization (when displayed) reverts to the artist, album and track view whenever the 
-music player pauses or stops. A right-click on the visualization opens a popup menu that allows selecting a projectM 
-preset. A double-click within the visualization will toggle a full window mode. This feature is only available for if 
-the central window visualization mode is selected. A ctrl-left-click will display the name of the currently selected 
-preset. A double-click on the player widget itself will toggle the music visualization. 
+music player pauses or stops. A right-click on the visualization opens a preset picker dialog that allows searching
+and selecting a projectM preset (the *Apply* button loads the selected preset, *Close* just closes the dialog).
+A double-click within the visualization will toggle a full window mode. This feature is only available if the big 
+window visualization mode is selected. A ctrl+shift+left-click will load the next preset. A double-click on the 
+player widget itself will toggle the music visualization. The preset directory can be configured in the music library 
+tab of the configuration dialog (*Visualization Presets*); a restart of the application is required for this setting 
+to take effect.
 
 **Note:** The music visualization is not supported for the BluOS player music library.
 
@@ -254,7 +256,7 @@ The player section itself allows for seeking within the movie and selecting the 
 control section has a *play/pause* and *stop* buttons. The *rew* and *fwd* buttons jump 60 seconds backward or
 forward in the movie. The *full window* button maximizes the video output window. The currently played movie will
 be displayed in the window title. The *scale and crop* checkbox may be usable for some movies that have black borders.
-It is activated by default for the VLC based movie player. The video output window can also be toggled by a
+It is activated by default. The video output window can also be toggled by a
 double-click. In addition, you can rewind and forward by 60 seconds using the left and right arrow keys. The up and down
 arrow keys will increase or decrease the volume by one. The *S* key will toggle the scale and crop mode. The *ESC* key
 can be used to end the full window mode. The full window mode will automatically end if the current movie is about to
@@ -347,14 +349,16 @@ and the KDE 5.x breeze icons.
 
 ## Requirements
 
-* Qt 6.x (https://www.qt.io/)
+* Qt 6.x (https://www.qt.io/) including WebEngine
 * GStreamer (https://gstreamer.freedesktop.org/)
+* libmpv (https://mpv.io/)
 * ffprobe (https://ffmpeg.org/ffprobe.html)
 * TagLib Audio Meta-Data Library (https://taglib.org/)
 * libcurl Library (https://curl.se/libcurl/)
 * PugiXML Library (https://pugixml.org/)
 * libpulse Library (https://freedesktop.org/software/pulseaudio/doxygen)
-* projectM Library (https://github.com/projectM-visualizer/projectm)
+* libsqlite3 (https://www.sqlite.org/)
+* projectM 4 (https://github.com/projectM-visualizer/projectm)
 * C++17 (clang or gcc)
 * Boost
 

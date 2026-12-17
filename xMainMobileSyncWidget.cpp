@@ -295,67 +295,47 @@ void xMainMobileSyncWidget::actionRemoveFromDelete(const QPoint& point) {
     }
 }
 
-void xMainMobileSyncWidget::actionApplyThread(const std::list<xPlayerMusicLibraryWidgetItem*>& actionAddToExpandedItems) {
+void xMainMobileSyncWidget::actionApplyThread(const std::list<xPlayMobileSyncOperation>& removeOperations,
+                                              const std::list<xPlayMobileSyncOperation>& copyOperations) {
     // Remove files.
     int actionCount = 0;
-    for (auto removeFromItem : actionRemoveFromItems) {
+    for (const auto& removeOperation : removeOperations) {
         // Allow interruptions of remove operations.
         if (QThread::currentThread()->isInterruptionRequested()) {
             return;
         }
         try {
-            if (removeFromItem->trackEntry()) {
-                std::filesystem::remove(removeFromItem->trackEntry()->getUrl().toLocalFile().toStdString());
+            if (removeOperation.removeWholeDirectory) {
+                std::filesystem::remove_all(removeOperation.sourcePath);
             } else {
-                std::filesystem::remove_all(removeFromItem->entryUrl().toLocalFile().toStdString());
+                std::filesystem::remove(removeOperation.sourcePath);
             }
         } catch (const std::filesystem::filesystem_error& error) {
-            qCritical() << "Unable to remove item: " << removeFromItem->description() << ", error: " << error.what();
+            qCritical() << "Unable to remove item: " << removeOperation.description << ", error: " << error.what();
         }
         // Update action progress.
         emit actionApplyProgress(++actionCount);
     }
     // Copy files.
-    for (auto addToItem : actionAddToExpandedItems) {
+    for (const auto& copyOperation : copyOperations) {
         // Allow interruption of copy operations.
         if (QThread::currentThread()->isInterruptionRequested()) {
             return;
         }
         try {
-            std::filesystem::path sourcePath;
-            std::filesystem::path destinationPath;
             std::error_code errorCode;
-            // Determine source and destination path.
-            destinationPath = mobileLibrary->getUrl().toLocalFile().toStdString();
-            if (addToItem->trackEntry()) {
-                sourcePath = addToItem->trackEntry()->getUrl().toLocalFile().toStdString();
-                destinationPath = destinationPath /
-                                  addToItem->artist()->entryName().toStdString() /
-                                  addToItem->album()->entryName().toStdString();
-            } else {
-                sourcePath = addToItem->entryUrl().toLocalFile().toStdString();
-                if (addToItem->artist()) {
-                    destinationPath = destinationPath /
-                                      addToItem->artist()->entryName().toStdString() /
-                                      addToItem->entryName().toStdString();
-                } else {
-                    destinationPath = destinationPath /
-                                      addToItem->entryName().toStdString();
-                }
-            }
             // We do ignore any error while creating directories.
-            std::filesystem::create_directories(destinationPath, errorCode);
+            std::filesystem::create_directories(copyOperation.destinationPath, errorCode);
             // Copy recursively
-            std::filesystem::copy(sourcePath, destinationPath, std::filesystem::copy_options::overwrite_existing |
-                                                               std::filesystem::copy_options::recursive);
+            std::filesystem::copy(copyOperation.sourcePath, copyOperation.destinationPath,
+                                  std::filesystem::copy_options::overwrite_existing |
+                                  std::filesystem::copy_options::recursive);
             // Update action progress.
             emit actionApplyProgress(++actionCount);
         } catch (const std::filesystem::filesystem_error& error) {
-            qCritical() << "Unable to copy item: " << addToItem->description() << ", error: " << error.what();
+            qCritical() << "Unable to copy item: " << copyOperation.description << ", error: " << error.what();
         }
     }
-    // Sleep a few ms before finishing thread. Give emitted signals time.
-    QThread::msleep(250);
 }
 
 void xMainMobileSyncWidget::actionApplyUpdate(int progress) {
@@ -370,6 +350,12 @@ void xMainMobileSyncWidget::actionApplyUpdate(int progress) {
 
 void xMainMobileSyncWidget::actionApplyFinished() {
     qDebug() << "Sync of mobile library finished...";
+    // The queued progress events are delivered before this slot (Qt delivers
+    // queued events in post order), so the progress bar is already complete.
+    // Set it to the maximum as a safeguard against dropped updates.
+    if (actionBar && (actionBar->value() != actionBar->maximum())) {
+        actionBar->setValue(actionBar->maximum());
+    }
     // Rescan the library.
     mobileLibraryScanClear();
     // Hide action bar.
@@ -435,6 +421,40 @@ void xMainMobileSyncWidget::actionApply() {
             }
         }
     }
+    // Snapshot all file operations on the GUI thread so the worker thread
+    // never accesses UI widgets or their entry vectors.
+    std::list<xPlayMobileSyncOperation> removeOperations;
+    for (auto removeFromItem : actionRemoveFromItems) {
+        xPlayMobileSyncOperation operation;
+        operation.description = removeFromItem->description();
+        if (removeFromItem->trackEntry()) {
+            operation.sourcePath = removeFromItem->trackEntry()->getUrl().toLocalFile().toStdString();
+        } else {
+            operation.sourcePath = removeFromItem->entryUrl().toLocalFile().toStdString();
+            operation.removeWholeDirectory = true;
+        }
+        removeOperations.emplace_back(operation);
+    }
+    std::list<xPlayMobileSyncOperation> copyOperations;
+    for (auto addToItem : actionAddToExpandedItems) {
+        xPlayMobileSyncOperation operation;
+        operation.description = addToItem->description();
+        operation.destinationPath = mobileLibrary->getUrl().toLocalFile().toStdString();
+        if (addToItem->trackEntry()) {
+            operation.sourcePath = addToItem->trackEntry()->getUrl().toLocalFile().toStdString();
+            operation.destinationPath /= std::filesystem::path(addToItem->artist()->entryName().toStdString())
+                                        / addToItem->album()->entryName().toStdString();
+        } else {
+            operation.sourcePath = addToItem->entryUrl().toLocalFile().toStdString();
+            if (addToItem->artist()) {
+                operation.destinationPath /= std::filesystem::path(addToItem->artist()->entryName().toStdString())
+                                            / addToItem->entryName().toStdString();
+            } else {
+                operation.destinationPath /= addToItem->entryName().toStdString();
+            }
+        }
+        copyOperations.emplace_back(operation);
+    }
     // Disable widgets.
     musicLibraryWidget->setEnabled(false);
     musicLibraryMarksButton->setEnabled(false);
@@ -454,11 +474,11 @@ void xMainMobileSyncWidget::actionApply() {
     actionRemoveFromGroupBox->setEnabled(false);
     // Prepare action bar and make it visible.
     actionBar->setVisible(true);
-    actionBar->setRange(0, static_cast<int>(actionRemoveFromItems.size()+actionAddToExpandedItems.size()));
+    actionBar->setRange(0, static_cast<int>(removeOperations.size() + copyOperations.size()));
     actionBarLabel->setVisible(true);
 
     connect(this, &xMainMobileSyncWidget::actionApplyProgress, this, &xMainMobileSyncWidget::actionApplyUpdate);
-    actionThread = QThread::create([=]() { actionApplyThread(actionAddToExpandedItems); });
+    actionThread = QThread::create([=]() { actionApplyThread(removeOperations, copyOperations); });
     connect(actionThread, &QThread::finished, this, &xMainMobileSyncWidget::actionApplyFinished);
     // Disable music library scanning.
     emit enableMusicLibraryScanning(false);

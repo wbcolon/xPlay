@@ -97,6 +97,20 @@ public:
      */
     void setMusicViewFilters(bool visible);
     /**
+     * Set the visibility status of the music visualization.
+     *
+     * @param visible show the music visualization of true, hide otherwise.
+     */
+    void setMusicViewVisualization(bool visible);
+    /**
+     * Set the music visualization mode.
+     * - 0: small window
+     * - 1: central window
+     *
+     * @param mode the music visualization mode as integer.
+     */
+    void setMusicViewVisualizationMode(int mode);
+    /**
      * Set availability of the Rotel amp widget.
      *
      * @param enabled show Rotel widget after restart if true, disable otherwise.
@@ -109,6 +123,18 @@ public:
      * @param port the port number as integer.
      */
     void setRotelNetworkAddress(const QString& address, int port);
+    /**
+     * Set the path to the projectM preset directory.
+     *
+     * @param path the path as string.
+     */
+    void setVisualizationPresetPath(const QString& path);
+    /**
+     * Set the currently selected projectM preset.
+     *
+     * @param preset the preset name as string.
+     */
+    void setVisualizationPreset(const QString& preset);
     /**
      * Set a list of tag and directories.
      *
@@ -319,6 +345,20 @@ public:
      */
     [[nodiscard]] bool getMusicViewFilters();
     /**
+     * Get the visibility of the music visualization.
+     *
+     * @return true if the music visualization is visible, false otherwise.
+     */
+    [[nodiscard]] bool getMusicViewVisualization();
+    /**
+     * Get the music visualization mode.
+     * - 0: small window
+     * - 1: central window
+     *
+     * @return the music visualization mode as integer.
+     */
+    int getMusicViewVisualizationMode();
+    /**
      * Return the availability of the Rotel amp widget.
      *
      * @return true if the Rotel amp widget is displayed, false otherwise.
@@ -330,6 +370,18 @@ public:
      * @return the pair of network address and port.
      */
     [[nodiscard]] std::pair<QString,int> getRotelNetworkAddress();
+    /**
+     * Get the path to the projectM preset directory.
+     *
+     * @return the path as string.
+     */
+    [[nodiscard]] QString getVisualizationPresetPath();
+    /**
+     * Get the currently selected projectM preset.
+     *
+     * @return the preset name as string.
+     */
+    [[nodiscard]] QString getVisualizationPreset();
     /**
      * Get the list of tag and directory strings.
      *
@@ -541,6 +593,14 @@ signals:
      * Signal an update of the filters visibility.
      */
     void updatedMusicViewFilters();
+    /**
+     * Signal an update of the music visualization visibility.
+     */
+    void updatedMusicViewVisualization();
+    /**
+     * Signal an update of the music visualization mode.
+     */
+    void updatedMusicViewVisualizationMode();
     /**
      * Signal an update of the movie library directory.
      */

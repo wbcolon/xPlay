@@ -16,6 +16,7 @@
 
 #include "xMusicLibrary.h"
 #include "xMusicPlayer.h"
+#include "xMusicPlayerProxy.h"
 #include "xMainMusicWidget.h"
 #include "xMovieLibrary.h"
 #include "xMoviePlayer.h"
@@ -205,6 +206,7 @@ private:
     QStackedWidget* mainView;
     QStackedWidget* optionsMenuBars;
     QMenuBar* musicOptionsMenuBar;
+    QAction* musicOptionsVisualization;
     QMenuBar* movieOptionsMenuBar;
     QMenuBar* streamingOptionsMenuBar;
     QMenuBar* mobileSyncOptionsMenuBar;

@@ -67,6 +67,9 @@ xMainMusicWidget::xMainMusicWidget(xMusicPlayer* player, xMusicLibrary* library,
         QWidget(parent, flags),
         musicPlayer(player),
         musicLibrary(library),
+        musicVisualizationEnabled(false),
+        musicVisualizationMode(0),
+        musicVisualizationFullWindow(false),
         playedTrack(0),
         useDatabaseMusicOverlay(true),
         databaseCutOff(0),
@@ -185,6 +188,27 @@ xMainMusicWidget::xMainMusicWidget(xMusicPlayer* player, xMusicLibrary* library,
     queueBoxLayout->addWidget(queueShuffleCheck, 9, 0);
     queueBoxLayout->addWidget(queueTagsButton, 9, 2);
     queueBoxLayout->addWidget(queuePlaylistButton, 9, 3);
+    // Visualization widget: shows the projectM visualization. It is embedded
+    // into the queue box layout (small window mode) or becomes a page of the
+    // stacked widget (central window mode), depending on the configuration.
+    musicVisualizationWidget = new xPlayerVisualizationWidget(QString(), queueBox);
+    // Feed the visualization with the audio samples of the local player. The
+    // signal only fires for local playback, so the remote library never shows
+    // a visualization.
+    connect(musicPlayer, &xMusicPlayer::audioSamples, musicVisualizationWidget,
+            &xPlayerVisualizationWidget::visualizationInterleaved);
+    connect(musicPlayer, &xMusicPlayer::currentTrackPlayed, this, &xMainMusicWidget::updateVisualizationWindowTitle);
+    // Double-click on the player widget toggles the visualization.
+    connect(playerWidget, &xPlayerMusicWidget::mouseDoubleClicked, this, &xMainMusicWidget::visualizationToggle);
+    connect(musicVisualizationWidget, &xPlayerVisualizationWidget::visualizationFullWindow,
+            this, &xMainMusicWidget::updateMusicViewVisualizationFullWindow);
+    connect(musicVisualizationWidget, &xPlayerVisualizationWidget::visualizationExiting,
+            this, &xMainMusicWidget::visualizationExiting);
+    connect(musicVisualizationWidget, &xPlayerVisualizationWidget::visualizationError,
+            this, &xMainMusicWidget::visualizationError);
+    // Add it initially to the stacked widget.
+    musicStacked->addWidget(musicVisualizationWidget);
+    musicVisualizationWidget->hide();
     queueBoxLayout->addRowSpacer(10, xPlayerLayout::SmallSpace);
     queueBoxLayout->setColumnStretch(1, 3);
     // Setup splitter, queue should stretch a little more than the rest.
@@ -229,6 +253,9 @@ xMainMusicWidget::xMainMusicWidget(xMusicPlayer* player, xMusicLibrary* library,
     // Connect artist info view
     connect(musicInfoView, &xPlayerArtistInfo::close, this, [=]() {
         musicStacked->setCurrentWidget(musicListView);
+        // Reset reduced framerate mode for visualization.
+        musicVisualizationWidget->setReducedFrameRate(xPlayer::VisualizationNoDrop);
+        updateVisualizationView(musicPlayer->isPlaying());
     });
     // Connect main widget to music player
     connect(this, &xMainMusicWidget::queueTracks, musicPlayer, &xMusicPlayer::queueTracks);
@@ -277,6 +304,9 @@ xMainMusicWidget::xMainMusicWidget(xMusicPlayer* player, xMusicLibrary* library,
             this, &xMainMusicWidget::updatedMusicViewSelectors);
     connect(xPlayerConfiguration::configuration(), &xPlayerConfiguration::updatedMusicViewFilters,
             this, &xMainMusicWidget::updatedMusicViewFilters);
+    connect(xPlayerConfiguration::configuration(), &xPlayerConfiguration::updatedMusicViewVisualization,
+            this, &xMainMusicWidget::updatedMusicViewVisualization);
+    // No need to connect to updatedMusicViewVisualizationMode since mode can only be changed if visualization is off.
 }
 
 void xMainMusicWidget::initializeView() {
@@ -598,6 +628,9 @@ void xMainMusicWidget::currentArtistRightClicked(const QPoint& point) {
             artistMenu.addAction(tr("Artist Website"), this, [=] () {
                 musicStacked->setCurrentWidget(musicInfoView);
                 musicInfoView->show(artistItem->text());
+                // Enable the reduced framerate mode for visualization.
+                // Required for usable website browsing.
+                musicVisualizationWidget->setReducedFrameRate(xPlayer::VisualizationDropRate);
             });
             // Add section for similar artist based on recorded transitions.
             auto artistTransitions = xPlayerDatabase::database()->getArtistTransitions(artistItem->text());
@@ -815,6 +848,8 @@ void xMainMusicWidget::updateSearchSelectorFilter(const std::tuple<QString,QStri
 }
 
 void xMainMusicWidget::currentState(xMusicPlayer::State state) {
+    // Update visualization.
+    updateVisualizationView(state == xMusicPlayer::PlayingState);
     // Update the icon for the played track based on the state of the music player.
     auto currentTrack = queueList->listItem(playedTrack);
     if (!currentTrack) {
@@ -934,6 +969,71 @@ void xMainMusicWidget::updatedMusicViewSelectors() {
     }
 }
 
+void xMainMusicWidget::updatedMusicViewVisualization() {
+    musicVisualizationEnabled = xPlayerConfiguration::configuration()->getMusicViewVisualization();
+    musicVisualizationMode = xPlayerConfiguration::configuration()->getMusicViewVisualizationMode();
+    if (musicVisualizationEnabled) {
+        if (musicVisualizationMode == 0) {
+            musicStacked->removeWidget(musicVisualizationWidget);
+            // Attach to queue box parent.
+            musicVisualizationWidget->setParent(queueBox);
+            musicVisualizationWidget->setVisible(true);
+            // Integrate into queue box layout.
+            queueBoxLayout->addRowSpacer(10, xPlayerLayout::SmallSpace);
+            queueBoxLayout->addWidget(musicVisualizationWidget, 11, 0, 2, 4);
+        } else {
+            // Attach to stacked widget parent.
+            musicVisualizationWidget->setParent(musicStacked);
+            musicStacked->addWidget(musicVisualizationWidget);
+            // Switch over to the visualization if in a playing state and currently on the list view.
+            if ((musicStacked->currentWidget() == musicListView) && (musicPlayer->isPlaying())) {
+                musicStacked->setCurrentWidget(musicVisualizationWidget);
+            }
+        }
+        // Adjust visual part if necessary.
+        updateVisualizationView(musicPlayer->isPlaying());
+    } else {
+        if (musicVisualizationMode == 0) {
+            musicVisualizationWidget->setVisible(false);
+            // Remove from queue box layout.
+            queueBoxLayout->addRowSpacer(10, xPlayerLayout::NoSpace);
+            queueBoxLayout->removeWidget(musicVisualizationWidget);
+        } else {
+            if (musicStacked->currentWidget() != musicInfoView) {
+                musicStacked->setCurrentWidget(musicListView);
+            }
+        }
+    }
+    updateMusicViewVisualizationFullWindow(musicVisualizationFullWindow);
+}
+
+void xMainMusicWidget::updateMusicViewVisualizationFullWindow(bool enabled) {
+    // Only full window mode for central window mode.
+    if (musicVisualizationEnabled) {
+        // Toggle mode only for central window.
+        if (musicVisualizationMode == 1) {
+            musicVisualizationFullWindow = enabled;
+        } else {
+            musicVisualizationFullWindow = false;
+        }
+        // Hide/show queue box and player widget if full window mode is enabled/disabled.
+        if (musicVisualizationFullWindow) {
+            queueBox->setVisible(false);
+            playerWidget->setVisible(false);
+            // Hide menu bar.
+            emit showMenuBar(false);
+            emit showWindowTitle(QString("%1 - %2 - %3").arg(currentTrackName, currentArtist, currentAlbum));
+            return;
+        }
+    }
+    // Disabled music visualization or disabled full window mode.
+    queueBox->setVisible(true);
+    playerWidget->setVisible(true);
+    // Show menu bar and reset window title.
+    emit showWindowTitle(QApplication::applicationName());
+    emit showMenuBar(true);
+}
+
 void xMainMusicWidget::updatedDatabaseMusicOverlay() {
     useDatabaseMusicOverlay = xPlayerConfiguration::configuration()->getDatabaseMusicOverlay();
     databaseCutOff = xPlayerConfiguration::configuration()->getDatabaseCutOff();
@@ -1001,6 +1101,42 @@ void xMainMusicWidget::updateQueueTotalTime(qint64 total) {
                 arg(xPlayer::millisecondsToShortTimeFormat(total)));
     } else {
         queueBox->setTitle("Queue");
+    }
+}
+
+void xMainMusicWidget::updateVisualizationWindowTitle(qint64 time) {
+    if ((musicVisualizationEnabled) && (musicVisualizationFullWindow)) {
+        emit showWindowTitle(QString("%1 - %2 - %3 (%4)").arg(currentTrackName, currentArtist, currentAlbum,
+                                                              xPlayer::millisecondsToTimeFormat(time, false)));
+    }
+}
+
+void xMainMusicWidget::updateVisualizationView(bool playing) {
+    if (musicVisualizationEnabled) {
+        // Switch back-and-forth between visualization and list view only if either of the views is selected.
+        if (playing) {
+            if (musicVisualizationMode == 0) {
+                musicVisualizationWidget->setVisible(true);
+                // Integrate into queue box layout.
+                queueBoxLayout->addRowSpacer(10, xPlayerLayout::SmallSpace);
+                queueBoxLayout->addWidget(musicVisualizationWidget, 11, 0, 2, 4);
+            } else {
+                if (musicStacked->currentWidget() == musicListView) {
+                    musicStacked->setCurrentWidget(musicVisualizationWidget);
+                }
+            }
+        } else {
+            if (musicVisualizationMode == 0) {
+                musicVisualizationWidget->setVisible(false);
+                // Remove from queue box layout.
+                queueBoxLayout->addRowSpacer(10, xPlayerLayout::NoSpace);
+                queueBoxLayout->removeWidget(musicVisualizationWidget);
+            } else {
+                if (musicStacked->currentWidget() == musicVisualizationWidget) {
+                    musicStacked->setCurrentWidget(musicListView);
+                }
+            }
+        }
     }
 }
 

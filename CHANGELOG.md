@@ -3,9 +3,28 @@
 ## Unreleased
 
 - Switched to QT6. 
-- Switched back to phonon-kde for music and movie player due to wayland issues.
-- TODO: no support for visualization.
-- TODO: wayland performance not optimal (use xwayland instead).
+- Switched the music player to a GStreamer based backend and the movie player to libmpv due to wayland issues.
+- Refactored the music player: xMusicPlayer became an abstract base class, with
+  xMusicPlayerLocal (GStreamer based) and xMusicPlayerRemote (BluOS based) as
+  concrete implementations. xMusicPlayerProxy acts as a facade that forwards all
+  calls to the active implementation and switches between local and remote at
+  runtime based on the configuration.
+- Fixed BluOS status polling continuing after switching from remote to local playback.
+- Refactored duplicated queue handling: loadQueueFromPlaylist(), saveQueueToPlaylist()
+  and loadQueueFromTag() are now shared implementations in the xMusicPlayer base class;
+  the backend specific part is delegated to the protected onTrackQueued() hook.
+- Re-added visualization support based on projectM-4 with the small and big window modes known from 0.16.0:
+  small window mode embeds the visualization into the queue box, big window mode shows it as a page of the
+  music stack with a full window mode (double click toggles, ESC exits). Visualization can be enabled and the
+  mode selected from the music options menu; it is disabled for BluOS player libraries.
+- Replace the visualization preset popup menu with a searchable preset picker (search field with filtered
+  flat list).
+- Fix crash when selecting a visualization preset: preset loads are deferred to the paint cycle where the
+  OpenGL context is guaranteed to be current.
+- Add visualization preset directory to the music library tab of the configuration dialog. Requires an
+  application restart to take effect.
+- Disable the QtWebEngine GPU path by default to fix the black artist info web view shown together with the
+  visualization widget; the --disablewebgpu command line option is kept for backwards compatibility.
 
 
 ## 0.16.0 - 2024-07-21

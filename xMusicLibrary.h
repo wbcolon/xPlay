@@ -10,6 +10,10 @@
  * but WITHOUT ANY WARRANTY; without even the implied warranty of
  * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
  * GNU General Public License for more details.
+ *
+ * @file xMusicLibrary.h
+ * @brief Header file for music library management class.
+ * @ingroup MusicLibrary
  */
 
 #ifndef __XMUSICLIBRARY_H__
@@ -22,6 +26,14 @@
 #include <QMutex>
 
 
+/**
+ * @brief Music library management class.
+ * 
+ * This class handles the organization, scanning, and retrieval of music library entries
+ * including artists, albums, and tracks with thread-safe operations.
+ * 
+ * @ingroup MusicLibrary
+ */
 class xMusicLibrary: public xMusicLibraryEntry {
     Q_OBJECT
 
@@ -34,8 +46,9 @@ public:
      * A certain structure of the music library is expected.
      * The music library is scanned (@see scan).
      *
-     * @param url directory or url that contains the music library.
+     * @param base directory or url that contains the music library.
      * @param force force scanning of the library if true.
+     * @see xMusicLibraryEntry::setUrl()
      */
     void setUrl(const QUrl& base, bool force=false);
     /**

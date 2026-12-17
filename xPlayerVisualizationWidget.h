@@ -15,14 +15,27 @@
 #define __XPLAYERVISUALIZATIONWIDGET_H__
 
 #include <QOpenGLWidget>
-#include <QMenu>
-#include <libprojectM/projectM.hpp>
+#include <QOpenGLFunctions>
+#include <QTimer>
+#include <projectM-4/projectM.h>
 
-class xPlayerVisualizationWidget:public QOpenGLWidget {
+#include <QDialog>
+
+class QLineEdit;
+class QListWidget;
+
+class xPlayerVisualizationWidget:public QOpenGLWidget, protected QOpenGLFunctions {
     Q_OBJECT
 
 public:
-    explicit xPlayerVisualizationWidget(QWidget* parent = nullptr);
+    /**
+     * Construct the visualization widget.
+     *
+     * @param presetPath the path to the projectM preset directory; defaults
+     *        to the packaged presets when empty.
+     * @param parent the parent widget.
+     */
+    explicit xPlayerVisualizationWidget(const QString& presetPath = QString(), QWidget* parent = nullptr);
     ~xPlayerVisualizationWidget() override;
 
 public slots:
@@ -42,6 +55,15 @@ public slots:
      */
     void visualizationStereo(const QVector<qint16>& left, const QVector<qint16>& right);
     /**
+     * Update current visualization with interleaved stereo data.
+     *
+     * The function expects a multiple of 1024 samples (512 frames per channel).
+     * Any remainder below a complete frame is ignored.
+     *
+     * @param samples the interleaved 16-bit stereo samples (L, R, L, R, ...).
+     */
+    void visualizationInterleaved(const QVector<qint16>& samples);
+    /**
      * Configure or disable the reduced framerate mode
      *
      * The reduced framerate mode is necessary if displayed together with QWebEngineView widget.
@@ -55,6 +77,10 @@ signals:
      * Signal for enable/disable the full window mode.
      */
     void visualizationFullWindow(bool enabled);
+    /**
+     * Emitted when the first audio samples reach the visualization.
+     */
+    void firstSamplesReceived();
     /**
      * Signal for exiting visualization.
      */
@@ -70,9 +96,12 @@ protected:
      */
     void initializeGL() override;
     /**
-     * Initialize OpenGL as required by projectM.
+     * Load the selected preset of the picker. The load is deferred to
+     * paintGL() where the OpenGL context is guaranteed to be current.
+     *
+     * @param result the preset index as selected in the picker list.
      */
-    void initializeVisualizationGL();
+    void onPresetPickerFinished(int result);
     /**
      * Called upon resize of OpenGL widget.
      *
@@ -94,18 +123,33 @@ protected:
 
 private:
     /**
-     * Check the font paths and preset directory in projectM config file.
+     * Collect the available presets from the preset directory.
      *
-     * @return true if paths are correct, false otherwise.
+     * @return the list of preset file names.
      */
-    bool checkVisualizationConfigFile();
+    QStringList collectPresets();
+    /**
+     * Filter the preset list of the picker with the given search text.
+     *
+     * @param text the search text matched against the preset name.
+     */
+    void filterPresets(const QString& text);
+    /**
+     * Open the searchable preset picker.
+     */
+    void openPresetPicker();
 
-    projectM* visualization;
+    projectm_handle visualization;
     int visualizationRate;
-    QString visualizationConfigPath;
+    QString visualizationPresetPath;
+    QString defaultPresetPath;
+    QTimer* repaintTimer;
     unsigned visualizationPresetIndex;
-    QMenu* visualizationPresetMenu;
-    std::map<QString, std::list<std::pair<int, QString>>> visualizationPresetMap;
+    QDialog* visualizationPresetPicker;
+    QLineEdit* visualizationPresetSearch;
+    QListWidget* visualizationPresetList;
+    QStringList visualizationPresetFiles;
+    int pendingPresetIndex;
     bool visualizationEnabled;
     bool visualizationFullWindowMode;
 };

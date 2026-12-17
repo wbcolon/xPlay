@@ -17,6 +17,7 @@
 #include <QActionGroup>
 #include <QApplication>
 #include <QMetaType>
+#include <QVector>
 
 #include "xApplication.h"
 #include "xMusicLibraryArtistEntry.h"
@@ -34,6 +35,7 @@ xApplication::xApplication(QWidget* parent, Qt::WindowFlags flags):
         QMainWindow(parent, flags),
         optionsMenuBars(nullptr),
         musicOptionsMenuBar(nullptr),
+        musicOptionsVisualization(nullptr),
         movieOptionsMenuBar(nullptr),
         streamingOptionsMenuBar(nullptr),
         mobileSyncOptionsMenuBar(nullptr) {
@@ -53,13 +55,15 @@ xApplication::xApplication(QWidget* parent, Qt::WindowFlags flags):
     qRegisterMetaType<xMovieLibraryEntry>();
     qRegisterMetaType<xMovieLibraryEntry*>();
     qRegisterMetaType<std::filesystem::path>();
+    // Register the audio sample type used by the visualization tap signal.
+    qRegisterMetaType<QVector<qint16>>();
     // Setup music and movie library.
     musicLibrary = new xMusicLibrary(this);
     movieLibrary = new xMovieLibrary(this);
     // Stack for different views.
     mainView = new QStackedWidget(this);
     // Setup players and main widgets
-    musicPlayer = new xMusicPlayer(musicLibrary, mainView);
+    musicPlayer = new xMusicPlayerProxy(musicLibrary, mainView);
     moviePlayer = new xMoviePlayer(mainView);
     mainMusicWidget = new xMainMusicWidget(musicPlayer, musicLibrary, mainView);
     mainMovieWidget = new xMainMovieWidget(moviePlayer, mainView);
@@ -525,6 +529,22 @@ void xApplication::createMusicOptionsMenus() {
     musicOptionsFilters->setCheckable(true);
     //musicOptionsFilters->setShortcut(QKeySequence("Ctrl+Alt+F"));
     musicOptionsFilters->setChecked(xPlayerConfiguration::configuration()->getMusicViewFilters());
+    musicOptionsVisualization = new QAction("Visualization", this);
+    musicOptionsVisualization->setCheckable(true);
+    musicOptionsVisualization->setChecked(xPlayerConfiguration::configuration()->getMusicViewVisualization());
+    // Visualization is not supported for BluOS player libraries.
+    musicOptionsVisualization->setEnabled(!useMusicLibraryBluOS);
+    auto musicOptionsVisualizationMode = new QMenu("Visualization Mode", this);
+    auto musicOptionsVisualizationModeGroup = new QActionGroup(musicOptionsVisualizationMode);
+    musicOptionsVisualizationModeGroup->setExclusionPolicy(QActionGroup::ExclusionPolicy::Exclusive);
+    auto musicOptionsVisualizationModeSmall = new QAction("Small Window", musicOptionsVisualizationModeGroup);
+    musicOptionsVisualizationModeSmall->setCheckable(true);
+    musicOptionsVisualizationModeSmall->setChecked(xPlayerConfiguration::configuration()->getMusicViewVisualizationMode() == 0);
+    auto musicOptionsVisualizationModeCentral = new QAction("Big Window", musicOptionsVisualizationModeGroup);
+    musicOptionsVisualizationModeCentral->setCheckable(true);
+    musicOptionsVisualizationModeCentral->setChecked(xPlayerConfiguration::configuration()->getMusicViewVisualizationMode() == 1);
+    musicOptionsVisualizationMode->addAction(musicOptionsVisualizationModeSmall);
+    musicOptionsVisualizationMode->addAction(musicOptionsVisualizationModeCentral);
 
     // Create music options menu.
     musicOptionsMenu->addAction(musicOptionsRescanMusicLibrary);
@@ -535,6 +555,8 @@ void xApplication::createMusicOptionsMenus() {
     musicOptionsMenu->addSeparator();
     musicOptionsMenu->addAction(musicOptionsSelectors);
     musicOptionsMenu->addAction(musicOptionsFilters);
+    musicOptionsMenu->addAction(musicOptionsVisualization);
+    musicOptionsMenu->addMenu(musicOptionsVisualizationMode);
 
     // Create connections.
     connect(musicOptionsRescanMusicLibrary, &QAction::triggered, [=]() {
@@ -545,6 +567,9 @@ void xApplication::createMusicOptionsMenus() {
         xPlayerConfiguration::configuration()->useMusicLibraryBluOS(checked);
         // Enable reindex menu entry if BluOS is enabled.
         musicOptionsReIndexBluOSPlayer->setEnabled(checked);
+        // Disable visualization if BluOS is enabled.
+        musicOptionsVisualization->setChecked(!checked && xPlayerConfiguration::configuration()->getMusicViewVisualization());
+        musicOptionsVisualization->setEnabled(!checked);
     });
     connect(musicOptionsReIndexBluOSPlayer, &QAction::triggered, this, &xApplication::reIndexMusicLibraryBluOS);
     connect(musicOptionsSelectors, &QAction::triggered, mainMusicWidget, [=](bool checked) {
@@ -552,6 +577,37 @@ void xApplication::createMusicOptionsMenus() {
     });
     connect(musicOptionsFilters, &QAction::triggered, mainMusicWidget, [=](bool checked) {
         xPlayerConfiguration::configuration()->setMusicViewFilters(checked);
+    });
+    connect(musicOptionsVisualization, &QAction::triggered, mainMusicWidget, [=](bool checked) {
+        xPlayerConfiguration::configuration()->setMusicViewVisualization(checked);
+    });
+    connect(musicOptionsVisualizationModeSmall, &QAction::triggered, this, [=]() {
+        xPlayerConfiguration::configuration()->setMusicViewVisualizationMode(0);
+    });
+    connect(musicOptionsVisualizationModeCentral, &QAction::triggered, this, [=]() {
+        xPlayerConfiguration::configuration()->setMusicViewVisualizationMode(1);
+    });
+    // Connect signals from the main widget to the menu actions.
+    connect(mainMusicWidget, &xMainMusicWidget::visualizationToggle, [=]() {
+        auto toggleChecked = !musicOptionsVisualization->isChecked();
+        musicOptionsVisualization->setChecked(toggleChecked);
+        xPlayerConfiguration::configuration()->setMusicViewVisualization(toggleChecked);
+    });
+    // Disable mode selection if visualization is enabled.
+    connect(xPlayerConfiguration::configuration(), &xPlayerConfiguration::updatedMusicViewVisualization,
+        [=]() {
+            musicOptionsVisualizationMode->setDisabled(xPlayerConfiguration::configuration()->getMusicViewVisualization());
+        });
+    // Exit the visualization if ESC is pressed in the visualization.
+    connect(mainMusicWidget, &xMainMusicWidget::visualizationExiting, [=]() {
+        musicOptionsVisualization->setChecked(false);
+        xPlayerConfiguration::configuration()->setMusicViewVisualization(false);
+    });
+    connect(mainMusicWidget, &xMainMusicWidget::visualizationError, [=]() {
+        // An error disables the visualization for the rest of the session.
+        musicOptionsVisualization->setChecked(false);
+        musicOptionsVisualization->setEnabled(false);
+        xPlayerConfiguration::configuration()->setMusicViewVisualization(false);
     });
     // Connect menu entries to enable/disable them.
     connect(mainMobileSyncWidget, &xMainMobileSyncWidget::enableMusicLibraryScanning,

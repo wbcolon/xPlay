@@ -27,6 +27,31 @@
 
 #include <filesystem>
 
+/**
+ * A single file operation of a mobile sync action as a value type snapshot.
+ *
+ * The operations are collected on the GUI thread so the worker thread
+ * never accesses UI widgets or their entry vectors.
+ */
+struct xPlayMobileSyncOperation {
+    /**
+     * Human readable item description for error logging.
+     */
+    QString description;
+    /**
+     * Source path of the file or directory operation.
+     */
+    std::filesystem::path sourcePath;
+    /**
+     * Destination path for copy operations.
+     */
+    std::filesystem::path destinationPath;
+    /**
+     * True if the whole directory is removed instead of a single file.
+     */
+    bool removeWholeDirectory{false};
+};
+
 
 class xMainMobileSyncWidget:public QWidget {
     Q_OBJECT
@@ -182,8 +207,12 @@ private slots:
     void actionApply();
     /**
      * The actual remove and copy operations which are executed in a thread.
+     *
+     * @param removeOperations the snapshot of remove operations.
+     * @param copyOperations the snapshot of copy operations.
      */
-    void actionApplyThread(const std::list<xPlayerMusicLibraryWidgetItem*>& actionAddToExpandedItems);
+    void actionApplyThread(const std::list<xPlayMobileSyncOperation>& removeOperations,
+                           const std::list<xPlayMobileSyncOperation>& copyOperations);
     /**
      * Update the action progress and storage bar.
      *

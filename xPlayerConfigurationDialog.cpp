@@ -80,6 +80,10 @@ void xPlayerConfigurationDialog::createMusicConfigurationTab(QWidget* musicLibra
     musicLibraryExtensionsWidget = new QLineEdit(musicLibraryTab);
     auto musicLibraryAlbumSelectorsLabel = new QLabel(tr("Album Selectors"), musicLibraryTab);
     musicLibraryAlbumSelectorsWidget = new QLineEdit(musicLibraryTab);
+    auto musicVisualizationPresetDirectoryLabel = new QLabel(tr("Visualization Presets"), musicLibraryTab);
+    musicVisualizationPresetDirectoryWidget = new QLineEdit(musicLibraryTab);
+    auto musicVisualizationPresetDirectoryOpenButton = new QPushButton(tr("..."), musicLibraryTab);
+    auto musicVisualizationPresetDirectoryNote = new QLabel(tr("Requires an application restart to take effect."), musicLibraryTab);
     auto musicLibraryTagsLabel = new QLabel(tr("Tags"), musicLibraryTab);
     musicLibraryTagsWidget = new QLineEdit(musicLibraryTab);
     auto musicLibraryTaggingModeLabel = new QLabel(tr("Tagging Mode"), musicLibraryTab);
@@ -97,18 +101,25 @@ void xPlayerConfigurationDialog::createMusicConfigurationTab(QWidget* musicLibra
     musicLibraryLayout->addWidget(musicLibraryAlbumSelectorsLabel, 6, 0, 1, 5);
     musicLibraryLayout->addWidget(musicLibraryAlbumSelectorsWidget, 7, 0, 1, 5);
     musicLibraryLayout->addRowSpacer(8, xPlayerLayout::LargeSpace);
-    musicLibraryLayout->addWidget(musicLibraryTagsLabel, 9, 0, 1, 5);
-    musicLibraryLayout->addWidget(musicLibraryTagsWidget, 10, 0, 1, 5);
-    musicLibraryLayout->addRowSpacer(11, xPlayerLayout::LargeSpace);
-    musicLibraryLayout->addWidget(musicLibraryTaggingModeLabel, 12, 0, 1, 5);
-    musicLibraryLayout->addWidget(musicLibraryTaggingModeWidget, 13, 0);
-    musicLibraryLayout->addWidget(musicLibraryTaggingLLTagWidget, 13, 1, 1, 3);
-    musicLibraryLayout->addWidget(musicLibraryTaggingLLTagOpenButton, 13, 4);
-    musicLibraryLayout->addRowSpacer(14, xPlayerLayout::LargeSpace);
-    musicLibraryLayout->addRowStretcher(17);
+    musicLibraryLayout->addWidget(musicVisualizationPresetDirectoryLabel, 9, 0, 1, 5);
+    musicLibraryLayout->addWidget(musicVisualizationPresetDirectoryWidget, 10, 0, 1, 4);
+    musicLibraryLayout->addWidget(musicVisualizationPresetDirectoryOpenButton, 10, 4);
+    musicLibraryLayout->addWidget(musicVisualizationPresetDirectoryNote, 11, 0, 1, 5);
+    musicLibraryLayout->addRowSpacer(12, xPlayerLayout::LargeSpace);
+    musicLibraryLayout->addWidget(musicLibraryTagsLabel, 13, 0, 1, 5);
+    musicLibraryLayout->addWidget(musicLibraryTagsWidget, 14, 0, 1, 5);
+    musicLibraryLayout->addRowSpacer(15, xPlayerLayout::LargeSpace);
+    musicLibraryLayout->addWidget(musicLibraryTaggingModeLabel, 16, 0, 1, 5);
+    musicLibraryLayout->addWidget(musicLibraryTaggingModeWidget, 17, 0);
+    musicLibraryLayout->addWidget(musicLibraryTaggingLLTagWidget, 17, 1, 1, 3);
+    musicLibraryLayout->addWidget(musicLibraryTaggingLLTagOpenButton, 17, 4);
+    musicLibraryLayout->addRowSpacer(18, xPlayerLayout::LargeSpace);
+    musicLibraryLayout->addRowStretcher(21);
     musicLibraryTab->setLayout(musicLibraryLayout);
     // Connect dialog buttons.
     connect(musicLibraryDirectoryOpenButton, &QPushButton::pressed, this, &xPlayerConfigurationDialog::openMusicLibraryDirectory);
+    connect(musicVisualizationPresetDirectoryOpenButton, &QPushButton::pressed, this,
+            &xPlayerConfigurationDialog::openVisualizationPresetDirectory);
     connect(musicLibraryTaggingLLTagOpenButton, &QPushButton::pressed, this,
             &xPlayerConfigurationDialog::openTaggingLLTag);
     connect(musicLibraryTaggingModeWidget, SIGNAL(activated(int)), this, SLOT(taggingMode(int)));
@@ -152,20 +163,22 @@ void xPlayerConfigurationDialog::createMovieConfigurationTab(QWidget* movieLibra
     movieLibraryLayout->addWidget(movieLibraryDirectoryWidget, 3, 0, 1, 4);
     movieLibraryLayout->addWidget(movieLibraryDirectoryOpenButton, 3, 4);
     movieLibraryLayout->addWidget(movieLibraryListWidget, 4, 0, 3, 5);
-    movieLibraryLayout->addWidget(movieLibraryButtons, 7, 0, 1, 5);
-    movieLibraryLayout->addWidget(movieLibraryExtensionsLabel, 8, 0, 1, 5);
-    movieLibraryLayout->addWidget(movieLibraryExtensionsWidget, 9, 0, 1, 5);
-    movieLibraryLayout->addRowSpacer(10, xPlayerLayout::LargeSpace);
-    movieLibraryLayout->addWidget(movieDefaultAudioLanguageLabel, 11, 0, 1, 2);
-    movieLibraryLayout->addWidget(movieDefaultAudioLanguageWidget, 12, 0, 1, 2);
-    movieLibraryLayout->addWidget(movieDefaultSubtitleLanguageLabel, 11, 3, 1, 2);
-    movieLibraryLayout->addWidget(movieDefaultSubtitleLanguageWidget, 12, 3, 1, 2);
-    movieLibraryLayout->addWidget(movieDefaultSubtitleLanguageWidget, 12, 3, 1, 2);
-    movieLibraryLayout->addRowSpacer(13, xPlayerLayout::LargeSpace);
-    movieLibraryLayout->addWidget(movieAudioDeviceLabel, 14, 0, 1, 2);
-    movieLibraryLayout->addWidget(movieAudioDeviceWidget, 15, 0, 1, 5);
-    movieLibraryLayout->addRowSpacer(16, xPlayerLayout::LargeSpace);
-    movieLibraryLayout->addRowStretcher(17);
+    // Space between the library list and the Apply/Discard buttons.
+    movieLibraryLayout->addRowSpacer(7, xPlayerLayout::MediumSpace);
+    movieLibraryLayout->addWidget(movieLibraryButtons, 8, 0, 1, 5);
+    movieLibraryLayout->addWidget(movieLibraryExtensionsLabel, 9, 0, 1, 5);
+    movieLibraryLayout->addWidget(movieLibraryExtensionsWidget, 10, 0, 1, 5);
+    movieLibraryLayout->addRowSpacer(11, xPlayerLayout::LargeSpace);
+    movieLibraryLayout->addWidget(movieDefaultAudioLanguageLabel, 12, 0, 1, 2);
+    movieLibraryLayout->addWidget(movieDefaultAudioLanguageWidget, 13, 0, 1, 2);
+    movieLibraryLayout->addWidget(movieDefaultSubtitleLanguageLabel, 12, 3, 1, 2);
+    movieLibraryLayout->addWidget(movieDefaultSubtitleLanguageWidget, 13, 3, 1, 2);
+    movieLibraryLayout->addWidget(movieDefaultSubtitleLanguageWidget, 13, 3, 1, 2);
+    movieLibraryLayout->addRowSpacer(14, xPlayerLayout::LargeSpace);
+    movieLibraryLayout->addWidget(movieAudioDeviceLabel, 15, 0, 1, 2);
+    movieLibraryLayout->addWidget(movieAudioDeviceWidget, 16, 0, 1, 5);
+    movieLibraryLayout->addRowSpacer(17, xPlayerLayout::LargeSpace);
+    movieLibraryLayout->addRowStretcher(18);
     movieLibraryTab->setLayout(movieLibraryLayout);
     // Connect movie library.
     connect(movieLibraryDirectoryOpenButton, &QPushButton::pressed, this, &xPlayerConfigurationDialog::openMovieLibraryDirectory);
@@ -192,7 +205,9 @@ void xPlayerConfigurationDialog::createStreamingConfigurationTab(QWidget *stream
     streamingLayout->addWidget(streamingUrlLabel, 1, 2, 1, 3);
     streamingLayout->addWidget(streamingUrlWidget, 1, 2, 1, 3);
     streamingLayout->addWidget(streamingSitesListWidget, 2, 0, 3, 5);
-    streamingLayout->addWidget(streamingButtons, 5, 0, 1, 5);
+    // Space between the sites list and the Apply/Discard/Default buttons.
+    streamingLayout->addRowSpacer(5, xPlayerLayout::MediumSpace);
+    streamingLayout->addWidget(streamingButtons, 6, 0, 1, 5);
     streamingLayout->setRowStretch(2, 2);
     streamingTab->setLayout(streamingLayout);
     // Connect streaming sites.
@@ -337,6 +352,7 @@ void xPlayerConfigurationDialog::loadSettings() {
     auto musicLibraryBluOS = xPlayerConfiguration::configuration()->getMusicLibraryBluOS();
     auto musicLibraryExtensions = xPlayerConfiguration::configuration()->getMusicLibraryExtensions();
     auto musicLibraryAlbumSelectors = xPlayerConfiguration::configuration()->getMusicLibraryAlbumSelectors();
+    auto visualizationPresetPath = xPlayerConfiguration::configuration()->getVisualizationPresetPath();
     auto musicLibraryUseLLTag = xPlayerConfiguration::configuration()->useLLTag();
     auto musicLibraryLLTag = xPlayerConfiguration::configuration()->getLLTag();
     auto musicLibraryTags = xPlayerConfiguration::configuration()->getMusicLibraryTags();
@@ -362,6 +378,7 @@ void xPlayerConfigurationDialog::loadSettings() {
     musicLibraryBluOSWidget->setText(musicLibraryBluOS);
     musicLibraryExtensionsWidget->setText(musicLibraryExtensions);
     musicLibraryAlbumSelectorsWidget->setText(musicLibraryAlbumSelectors);
+    musicVisualizationPresetDirectoryWidget->setText(visualizationPresetPath);
     musicLibraryTaggingLLTagWidget->setText(musicLibraryLLTag);
     if (!musicLibraryUseLLTag) {
         // switch to taglib mode.
@@ -429,6 +446,7 @@ void xPlayerConfigurationDialog::saveSettings() {
     auto musicLibraryBluOS = musicLibraryBluOSWidget->text();
     auto musicLibraryExtensions = musicLibraryExtensionsWidget->text();
     auto musicLibraryAlbumSelectors = musicLibraryAlbumSelectorsWidget->text();
+    auto visualizationPresetPath = musicVisualizationPresetDirectoryWidget->text();
     auto musicLibraryLLTag = musicLibraryTaggingLLTagWidget->text();
     auto musicLibraryTags = musicLibraryTagsWidget->text().split(" ");
     auto rotelNetworkAddress = rotelNetworkAddressWidget->text();
@@ -473,6 +491,7 @@ void xPlayerConfigurationDialog::saveSettings() {
     qDebug() << "xPlayerConfigurationDialog: save: musicLibraryBluOS: " << musicLibraryBluOS;
     qDebug() << "xPlayerConfigurationDialog: save: musicLibraryExtensions: " << musicLibraryExtensions;
     qDebug() << "xPlayerConfigurationDialog: save: musicLibraryAlbumSelectors: " << musicLibraryAlbumSelectors;
+    qDebug() << "xPlayerConfigurationDialog: save: visualizationPresetPath: " << visualizationPresetPath;
     qDebug() << "xPlayerConfigurationDialog: save: musicLibraryUseLLTag: " << musicLibraryTaggingLLTagWidget->isEnabled();
     qDebug() << "xPlayerConfigurationDialog: save: musicLibraryLLTag: " << musicLibraryLLTag;
     qDebug() << "xPlayerConfigurationDialog: save: musicLibraryTags: " << musicLibraryTags;
@@ -502,6 +521,7 @@ void xPlayerConfigurationDialog::saveSettings() {
     xPlayerConfiguration::configuration()->setMusicLibraryBluOS(musicLibraryBluOS);
     xPlayerConfiguration::configuration()->setMusicLibraryExtensions(musicLibraryExtensions);
     xPlayerConfiguration::configuration()->setMusicLibraryAlbumSelectors(musicLibraryAlbumSelectors);
+    xPlayerConfiguration::configuration()->setVisualizationPresetPath(visualizationPresetPath);
     xPlayerConfiguration::configuration()->useLLTag(musicLibraryTaggingLLTagWidget->isEnabled());
     xPlayerConfiguration::configuration()->setLLTag(musicLibraryLLTag);
     xPlayerConfiguration::configuration()->setMusicLibraryTags(musicLibraryTags);
@@ -576,6 +596,16 @@ void xPlayerConfigurationDialog::openMusicLibraryDirectory() {
                                               QFileDialog::ShowDirsOnly|QFileDialog::DontResolveSymlinks);
     if (!musicLibraryDirectory.isEmpty()) {
         musicLibraryDirectoryWidget->setText(musicLibraryDirectory);
+    }
+}
+
+void xPlayerConfigurationDialog::openVisualizationPresetDirectory() {
+    QString visualizationPresetDirectory =
+            QFileDialog::getExistingDirectory(this, tr("Open Visualization Presets"),
+                                              musicVisualizationPresetDirectoryWidget->text(),
+                                              QFileDialog::ShowDirsOnly|QFileDialog::DontResolveSymlinks);
+    if (!visualizationPresetDirectory.isEmpty()) {
+        musicVisualizationPresetDirectoryWidget->setText(visualizationPresetDirectory);
     }
 }
 

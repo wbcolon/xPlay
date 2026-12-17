@@ -17,8 +17,6 @@
 #include "xMusicLibrary.h"
 #include "xPlayerPulseAudioControls.h"
 
-#include <gst/gst.h>
-#include <gst/pbutils/pbutils.h>
 
 class xMusicPlayer: public QObject {
     Q_OBJECT
@@ -38,39 +36,48 @@ public:
      *
      * @return integer value in between 0 and 100.
      */
-    [[nodiscard]] qsizetype getVolume() const;
+    [[nodiscard]] qsizetype virtual getVolume() const = 0;
     /**
      * Return the mute state for the music player
      *
      * @return true if the music player is muted, false otherwise.
      */
-    [[nodiscard]] bool isMuted() const;
+    [[nodiscard]] virtual bool isMuted() const = 0;
     /**
      * Return the playing state for the music player.
      *
      * @return true if the music player is currently playing a track, false otherwise.
      */
-    [[nodiscard]] bool isPlaying() const;
+    [[nodiscard]] virtual bool isPlaying() const = 0;
     /**
      * Return the shuffle mode for the music player
      *
      * @return true if the shuffle mode is enabled.
      */
-    [[nodiscard]] bool getShuffleMode() const;
+    [[nodiscard]] virtual bool getShuffleMode() const = 0;
     /**
      * Return the state of the queue.
      *
      * @return true if the queue is empty, false otherwise.
      */
-    [[nodiscard]] bool isQueueEmpty() const;
+    [[nodiscard]] virtual bool isQueueEmpty() const = 0;
     /**
      * Return if it is allowed to queue tracks.
      *
      * @return true if it is allowed queueing tracks, false if no tracks should be queued.
      */
-    [[nodiscard]] bool isQueueTracksAllowed() const;
+    [[nodiscard]] virtual bool isQueueTracksAllowed() const = 0;
 
 signals:
+    /**
+     * Signal the decoded stereo audio samples of the currently played track.
+     *
+     * Only emitted by local playback (GStreamer). The remote implementation
+     * never emits this signal, so consumers can rely on it being local-only.
+     *
+     * @param samples the interleaved 16-bit stereo samples.
+     */
+    void audioSamples(const QVector<qint16>& samples);
     /**
      * Signals information of the currently played track to the receiver.
      *
@@ -151,104 +158,104 @@ public slots:
      * @param album the album name for all queued tracks.
      * @param tracks vector of music file objects.
      */
-    void queueTracks(const QString& artist, const QString& album, const std::vector<xMusicLibraryTrackEntry*>& tracks);
+    virtual void queueTracks(const QString& artist, const QString& album, const std::vector<xMusicLibraryTrackEntry*>& tracks) = 0;
     /**
      * Indicate the end of queueing tracks and hand over to the actual player.
      *
      * Called after the one or more queueTracks. The permutation for shuffle mode is computed,
      * and the state of autoplay is determined and acted on.
      */
-    void finishedQueueTracks(bool autoPlay);
+    virtual void finishedQueueTracks(bool autoPlay) = 0;
     /**
      * Move the queue track after the drag-drop action.
      *
      * @param fromIndex start the index of the queued track that is moved.
      * @param toIndex destination index the queued track is inserted before.
      */
-    void moveQueueTracks(qsizetype fromIndex, qsizetype toIndex);
+    virtual void moveQueueTracks(qsizetype fromIndex, qsizetype toIndex) = 0;
     /**
      * Remove the track from the queue.
      *
      * @param index the position of the track in the queue.
      */
-    void dequeueTrack(qsizetype index);
+    virtual void dequeueTrack(qsizetype index) = 0;
     /**
      * Clear the playlist and stop the player.
      */
-    void clearQueue();
+    virtual void clearQueue() = 0;
     /**
      * Load the playlist from the database and add it to the queue.
      *
      * @param name the name for the playlist.
      */
-    void loadQueueFromPlaylist(const QString& name);
+    virtual void loadQueueFromPlaylist(const QString& name);
     /**
      * Save the current playlist to the database
      *
      * @param name the name for the playlist.
      */
-    void saveQueueToPlaylist(const QString& name);
+    virtual void saveQueueToPlaylist(const QString& name);
     /**
      * Load the playlist with tagged songs from the database.
      *
      * @param tag the tag name as a string.
      * @param extend extend the playlist if true, replace it otherwise.
      */
-    void loadQueueFromTag(const QString& tag, bool extend);
+    virtual void loadQueueFromTag(const QString& tag, bool extend);
     /**
      * Play or pause depending on the current media player state.
      */
-    void playPause();
+    virtual void playPause() = 0;
     /**
      * Play a given entry of the current playlist.
      *
      * @param index the position of the track in the playlist.
      */
-    void play(qsizetype index);
+    virtual void play(qsizetype index) = 0;
     /**
      * Move to the given position in the current track.
      *
      * @param position the position given in millisecond.
      */
-    void seek(qint64 position);
+    virtual void seek(qint64 position) = 0;
     /**
      * Jump relative to the actual position in the current track.
      *
      * @param delta the delta to the current position in milliseconds.
      */
-    void jump(qint64 delta);
+    virtual void jump(qint64 delta) = 0;
     /**
      * Stop the media player.
      */
-    void stop();
+    virtual void stop() = 0;
     /**
      * Jump to the previous track in the playlist.
      */
-    void prev();
+    virtual void prev() = 0;
     /**
      * Jump to the next track in the playlist.
      */
-    void next();
+    virtual void next() = 0;
     /**
      * Set the mute mode.
      *
      * @param mute enable mute if true, disable otherwise.
      */
-    void setMuted(bool mute);
+    virtual void setMuted(bool mute) = 0;
     /**
      * Set the shuffle mode.
      *
      * @param shuffle enabled shuffle mode if true disable otherwise.
      */
-    void setShuffleMode(bool shuffle);
+    virtual void setShuffleMode(bool shuffle) = 0;
     /**
      * Set the volume
      *
      * @param vol integer value between 0 (silence) and 100 (full volume)
      */
-    void setVolume(int vol);
+    virtual void setVolume(int vol) = 0;
 
-private slots:
+public slots:
     /**
      * Handle the status of the BluOS player.
      *
@@ -257,11 +264,11 @@ private slots:
      * @param position the currently play portion of the song in ms.
      * @param quality the quality of track as string.
      */
-    void playerStatus(const QString& path, qsizetype index, qint64 position, const QString& quality);
+    virtual void playerStatus(const QString& path, qsizetype index, qint64 position, const QString& quality) = 0;
     /**
      * Possibly reinitialize the music player when we switch music libraries.
      */
-    void reInitialize();
+    virtual void reInitialize() = 0;
     /**
      * Update the player widget for the track the given source belongs to.
      *
@@ -270,7 +277,7 @@ private slots:
      *
      * @param current the URL of the track the player switched to.
      */
-    void currentTrackSource(const QUrl& current);
+    virtual void currentTrackSource(const QUrl& current);
     /**
      * Signal the duration of the currently played track.
      *
@@ -284,76 +291,36 @@ private slots:
      *
      * @param pos the current position within the track in milliseconds.
      */
-    void updatePlayed(qint64 pos);
+    virtual void updatePlayed(qint64 pos);
     /**
      * Record the queued track at the given index as played in the database.
      *
      * @param index the position of the track in the queue.
      */
-    void updateDatabase(qsizetype index);
-    /**
-     * Hand the URL of the next track to the player for gapless playback.
-     *
-     * Triggered by the "about-to-finish" signal of the GStreamer pipeline. The next URL is
-     * only handed over if the sample rate and the bits per sample do not change.
-     */
-    void aboutToFinish();
+    virtual void updateDatabase(qsizetype index);
 
-private:
-    /**
-     * Callback function triggered when the "about-to-finish" signal is emitted by a GStreamer element.
-     *
-     * This function is used to prepare for playback of the next track in the playlist or to handle
-     * specific actions required when the current track is about to finish.
-     *
-     * @param user_data A pointer to user-defined data, expected to be an instance of xMusicPlayer.
-     */
-    static void gst_AboutToFinishCallback(GstElement*, gpointer user_data);
-
-    /**
-     * Callback function invoked by GStreamer for handling various bus messages.
-     * This function processes different message types such as end of stream, errors,
-     * stream start, and state changes. It performs appropriate actions depending
-     * on the type of message received, such as transitioning to the next track,
-     * stopping the player, or updating the player's state.
-     *
-     * @param bus The GStreamer bus that delivered the message.
-     * @param msg The GStreamer message being processed.
-     * @param user_data A pointer to user-defined data, expected to be a pointer
-     *                  to the xMusicPlayer instance.
-     * @return gboolean Returns TRUE to indicate successful processing of the message.
-     */
-    static gboolean gst_BusWatchCallback(GstBus*, GstMessage*, gpointer userData);
+protected:
     /**
      * Reset played indicator variables.
      */
-    void resetPlayed();
+    virtual void resetPlayed(); // virtual so derived classes can provide their own played tracking
     /**
-     * Compute a permutation for 0...elements-1. Allow for a fixed starting index.
+     * Add the given track to the backend specific queue data structures.
      *
-     * @param elements the number of elements for the permutation.
-     * @param startIndex the fixed starting index if >= 0.
-     * @return a vector containing a random permutation of 0...elements-1.
+     * @param artist the artist name for the track.
+     * @param album the album name for the track.
+     * @param trackEntry the track entry to add to the queue.
+     * @return true if the track was added to the queue, false otherwise.
      */
-    static QVector<qsizetype> computePermutation(qsizetype elements, qsizetype startIndex);
-    /**
-     * Extend a given permutation by keeping the initial permutation to extendIndex.
-     *
-     * @param permutation The current permutation used. Contains extendIndex.
-     * @param elements the new number of elements for the permutation.
-     * @param extendIndex the index up to the permutation is used in the extended permutation.
-     * @return a vector containing an extended random permutation of 0...elements-1.
-     */
-    static QVector<qsizetype> extendPermutation(const QVector<qsizetype>& permutation, qsizetype elements, qsizetype extendIndex);
+    virtual bool addTrackToQueue(const QString& artist, const QString& album, xMusicLibraryTrackEntry* trackEntry);
+
 
     xPlayerPulseAudioControls* pulseAudioControls;
     xMusicLibrary* musicLibrary;
     std::vector<std::tuple<QString,QString,xMusicLibraryTrackEntry*>> musicPlaylistEntries;
     QList<QUrl> musicPlaylist;
-    QStringList musicPlaylistRemote;
     QVector<qsizetype> musicPlaylistPermutation;
     bool musicPlaylistFinished;
-    GstElement* musicPlayer;
     xMusicPlayer::State musicPlayerState;
     bool useShuffleMode;
     // Keep track of the time played.
@@ -368,13 +335,6 @@ private:
     qsizetype musicPlayedIndex;
     qint64 musicPlayed;
     bool musicPlayedRecorded;
-    // We need to track the current remote track played to avoid duplicate database entries.
-    QString musicCurrentRemote;
-    bool musicRemoteAutoNext;
-    // Required to determine track length and other properties.
-    GstDiscoverer* musicDiscoverer;
-    // Timer for position updates.
-    QTimer* musicTimer;
 };
 
 #endif

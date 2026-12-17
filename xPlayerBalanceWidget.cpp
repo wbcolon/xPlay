@@ -15,6 +15,7 @@
 #include "xPlayerBalanceWidget.h"
 
 #include <QApplication>
+#include <QFontMetricsF>
 #include <QPaintEvent>
 #include <QPainter>
 
@@ -46,8 +47,8 @@ void xPlayerBalanceWidget::updateSliderRange(int value) {
     balanceSlider->setMinimum(-value);
     balanceSlider->setMaximum(value);
     balanceSlider->setTickInterval(value);
-    balanceLeftLabel->setFixedWidth(QApplication::fontMetrics().size(Qt::TextSingleLine, QString::number(value)).width());
-    balanceRightLabel->setFixedWidth(QApplication::fontMetrics().size(Qt::TextSingleLine, QString::number(value)).width());
+    balanceLeftLabel->setFixedWidth(QFontMetricsF(qApp->font()).size(Qt::TextSingleLine, QString::number(value)).width());
+    balanceRightLabel->setFixedWidth(QFontMetricsF(qApp->font()).size(Qt::TextSingleLine, QString::number(value)).width());
     // Set initial labels after the range has been set. The actual value will be set later on.
     updatedSlider(0);
 }

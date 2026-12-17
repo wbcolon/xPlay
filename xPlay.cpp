@@ -13,6 +13,7 @@
  */
 
 #include <QApplication>
+#include <QSurfaceFormat>
 #include "xApplication.h"
 
 bool handleCommandLine(QApplication& playApp, QCommandLineParser& playAppParser) {
@@ -85,7 +86,7 @@ bool handleCommandLine(QApplication& playApp, QCommandLineParser& playAppParser)
     playAppParser.process(playApp);
     if (!playAppParser.unknownOptionNames().isEmpty()) {
         // Show help if there are any unknown options.
-        playAppParser.showVersion();
+        playAppParser.showHelp();
     }
     // Do we have any arguments.
     if (playAppParser.optionNames().isEmpty()) {
@@ -179,6 +180,19 @@ bool handleCommandLine(QApplication& playApp, QCommandLineParser& playAppParser)
 
 int main(int argc, char* argv[])
 {
+    // projectM 4 requires an OpenGL 3.3 Core Profile context. Force desktop
+    // OpenGL (not GLES) and the Core Profile before the QApplication is
+    // created so the visualization widget gets a usable context on Wayland.
+    QSurfaceFormat format;
+    format.setRenderableType(QSurfaceFormat::OpenGL);
+    format.setVersion(3, 3);
+    format.setProfile(QSurfaceFormat::CoreProfile);
+    format.setDepthBufferSize(24);
+    format.setStencilBufferSize(8);
+    format.setSwapBehavior(QSurfaceFormat::DoubleBuffer);
+    format.setSwapInterval(1);
+    QSurfaceFormat::setDefaultFormat(format);
+
     QApplication playApp(argc, argv);
     QApplication::setApplicationName("xPlay");
     QApplication::setApplicationVersion("0.16.1");
@@ -187,9 +201,16 @@ int main(int argc, char* argv[])
         // Exit if the command line was handled.
         return 0;
     }
-    if (playAppParser.isSet("disablewebgpu")) {
-        /* Set environment variable to disable GPU usage for WEGENGINE to avoid black screens. */
+    // The QtWebEngine GPU rendering path conflicts with the visualization
+    // widget (QOpenGLWidget) in the same window: the artist info web view
+    // renders as a black screen. Disable the GPU path for WebEngine to avoid
+    // the black screens; can be overridden via the QTWEBENGINE_CHROMIUM_FLAGS
+    // environment variable.
+    if (qEnvironmentVariableIsEmpty("QTWEBENGINE_CHROMIUM_FLAGS")) {
         qputenv("QTWEBENGINE_CHROMIUM_FLAGS", "--disable-gpu");
+    }
+    // Keep the command line option for backwards compatibility.
+    if (playAppParser.isSet("disablewebgpu")) {
         qInfo() << "WebGPU disabled.";
     }
     xApplication app;

@@ -119,6 +119,7 @@ xPlayerMusicWidget::xPlayerMusicWidget(xMusicPlayer* player, QWidget* parent, Qt
     controlTab->setFixedWidth(controlTab->sizeHint().width());
     // Add the control tab to the player layout.
     playerLayout->addWidget(controlTab, 0, 8, 5, 1);
+
     // Connect the buttons to player widget and/or to the music player.
     connect(controlButtonWidget, &xPlayerControlButtonWidget::playPausePressed, musicPlayer, &xMusicPlayer::playPause);
     connect(controlButtonWidget, &xPlayerControlButtonWidget::stopPressed, musicPlayer, &xMusicPlayer::stop);
