@@ -241,7 +241,7 @@ is shown if it matches the given filter string.
 ![Screenshot Movie View](screenshots/xplay_screenshot_movie_view_00.png)
 ![Screenshot Movie View](screenshots/xplay_screenshot_movie_view_001.png)
 ![Screenshot Movie View (fullwindow)](screenshots/xplay_screenshot_movie_view_01.png)
-![Screenshot Movie View (database overlay)](screenshots/xplay_screenshot_movie_view_02.png)
+![Screenshot Movie View (database overlay)](screenshots/xplay_screenshot_movie_view_021.png)
 
 The main screen of the movie view has three vertical lists for tags, directories and movies. A tag is a
 representation of one or more base directories. The directory list contains all subdirectories (only one level)
@@ -293,7 +293,7 @@ may change for coming versions of QWebEngine.
 
 The main screen of the mobile sync view is designed to sync a subset of the music library to the so-called mobile
 library which is usually located on some external storage. The directory for the mobile library can input directory or 
-conveniently selected via a file dialog when pressing the *Open* button. Press the *Scan* button afterwards to 
+conveniently selected via a file dialog when pressing the *Open* button. Press the *Scan* button afterward to 
 initiate a scan of the mobile library. The widget is updated as soon as the scanning process is finished.
 The music library can be sorted alphabetical by artist name or by total size for each artist if the *Sort by Size*
 checkbox is selected. Pressing the *Compare* button will initiate a compare of the music and the mobile library in order

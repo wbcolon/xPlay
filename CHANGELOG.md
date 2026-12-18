@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.17.0 - 2026-12-18
 
 - Switched to QT6. 
 - Switched the music player to a GStreamer based backend and the movie player to libmpv due to wayland issues.
