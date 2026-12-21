@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.17.1 - 2026-12-21
 
 - Refactored movie track-list and libmpv property handling to use asynchronous requests and replies.
 - Prevented audio channel combo-box updates from re-entering track selection while libmpv events are processed.
