@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Refactored movie track-list and libmpv property handling to use asynchronous requests and replies.
+- Prevented audio channel combo-box updates from re-entering track selection while libmpv events are processed.
+- Corrected the asynchronous libmpv string property argument used for audio channel selection.
+- Kept the movie mute state synchronized with libmpv property changes.
+- Prevented the OpenGL context cleanup signal from being delivered during movie player destruction.
+
 ## 0.17.0 - 2026-12-18
 
 - Switched to QT6. 

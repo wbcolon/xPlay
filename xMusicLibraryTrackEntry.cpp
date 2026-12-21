@@ -171,19 +171,21 @@ void xMusicLibraryTrackEntry::scanTags() const {
         }
         // Most files do only support 16 bits per sample.
         trackBitsPerSample = 16;
-        try {
-            auto trackPathExt = QFileInfo(entryUrl.toLocalFile()).suffix();
-            if (trackPathExt.compare("flac", Qt::CaseInsensitive) == 0) {
-                auto* currentFlacProperties = dynamic_cast<TagLib::FLAC::Properties*>(currentTrackProperties);
+        auto trackPathExt = QFileInfo(entryUrl.toLocalFile()).suffix();
+        if (trackPathExt.compare("flac", Qt::CaseInsensitive) == 0) {
+            auto* currentFlacProperties = dynamic_cast<TagLib::FLAC::Properties*>(currentTrackProperties);
+            if (currentFlacProperties != nullptr) {
                 trackBitsPerSample = currentFlacProperties->bitsPerSample();
-            } else if (trackPathExt.compare("wv", Qt::CaseInsensitive) == 0) {
-                auto* currentWvProperties = dynamic_cast<TagLib::WavPack::Properties*>(currentTrackProperties);
-                trackBitsPerSample = currentWvProperties->bitsPerSample();
+            } else {
+                qWarning() << "Unable to get FLAC properties for: " << entryUrl.toLocalFile();
             }
-        } catch(const std::bad_cast& error) {
-            // Ignore error.
-            qCritical() << "Unable to scan properties for: "
-                        << entryUrl.toLocalFile() << ", error: " << error.what();
+        } else if (trackPathExt.compare("wv", Qt::CaseInsensitive) == 0) {
+            auto* currentWvProperties = dynamic_cast<TagLib::WavPack::Properties*>(currentTrackProperties);
+            if (currentWvProperties != nullptr) {
+                trackBitsPerSample = currentWvProperties->bitsPerSample();
+            } else {
+                qWarning() << "Unable to get WavPack properties for: " << entryUrl.toLocalFile();
+            }
         }
         trackBitrate = currentTrackProperties->bitrate();
         trackSampleRate = currentTrackProperties->sampleRate();

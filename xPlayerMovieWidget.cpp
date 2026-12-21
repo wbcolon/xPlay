@@ -20,6 +20,7 @@
 
 #include <QGroupBox>
 #include <QComboBox>
+#include <QSignalBlocker>
 #include <QTabWidget>
 #include <QMenu>
 #include <QPushButton>
@@ -68,6 +69,8 @@ xPlayerMovieWidget::xPlayerMovieWidget(xMoviePlayer* player, QWidget *parent, Qt
     subtitleLabel->setContentsMargins(xPlayerLayout::SmallSpace, 0, 0, 0);
     // Video options menu.
     optionsMenuButton = new QPushButton(tr("Options"), controlBox);
+    // Zoom and pan dialog for the video adjustments.
+    videoAdjustWidget = new xPlayerVideoAdjustWidget(this);
     createOptionsMenu();
     // Control Box Layout.
     auto controlBoxLayout = new xPlayerLayout(controlBox);
@@ -128,11 +131,10 @@ xPlayerMovieWidget::xPlayerMovieWidget(xMoviePlayer* player, QWidget *parent, Qt
     connect(subtitleBox, SIGNAL(currentIndexChanged(int)), moviePlayer, SLOT(selectSubtitle(int)));
     connect(chapterBox, SIGNAL(currentIndexChanged(int)), moviePlayer, SLOT(playChapter(int)));
     // Following change in combobox will also trigger a selection of the audio channel, subtitle of chapter.
-    // Disconnect the corresponding signals before setting and connect afterward.
+    // Block or disconnect the corresponding signals before setting and restore them afterward.
     connect(moviePlayer, &xMoviePlayer::currentAudioChannel, [=](int index) {
-        disconnect(audioChannelBox, SIGNAL(currentIndexChanged(int)), moviePlayer, SLOT(selectAudioChannel(int)));
+        const QSignalBlocker blocker(audioChannelBox);
         audioChannelBox->setCurrentIndex(index);
-        connect(audioChannelBox, SIGNAL(currentIndexChanged(int)), moviePlayer, SLOT(selectAudioChannel(int)));
     });
     connect(moviePlayer, &xMoviePlayer::currentSubtitle, [=](int index) {
         disconnect(subtitleBox, SIGNAL(currentIndexChanged(int)), moviePlayer, SLOT(selectSubtitle(int)));
@@ -180,10 +182,78 @@ void xPlayerMovieWidget::createOptionsMenu() {
         });
         aspectRatioSubmenu->addAction(aspectRatioSupported);
     }
+    // Video submenu.
+    auto videoSubmenu = new QMenu(tr("Video"), optionsMenu);
+    // Rotation. The entries are added directly to the submenu to keep them visible.
+    auto rotationActions = new QActionGroup(videoSubmenu);
+    rotationActions->setExclusive(true);
+    optionsVideoRotate0 = rotationActions->addAction(tr("No Rotation"));
+    optionsVideoRotate0->setCheckable(true);
+    optionsVideoRotate0->setChecked(true);
+    optionsVideoRotate90 = rotationActions->addAction(QString::fromUtf8("Rotate 90\u00B0"));
+    optionsVideoRotate90->setCheckable(true);
+    optionsVideoRotate180 = rotationActions->addAction(QString::fromUtf8("Rotate 180\u00B0"));
+    optionsVideoRotate180->setCheckable(true);
+    optionsVideoRotate270 = rotationActions->addAction(QString::fromUtf8("Rotate 270\u00B0"));
+    optionsVideoRotate270->setCheckable(true);
+    connect(optionsVideoRotate0, &QAction::triggered, this, [=]() { moviePlayer->setVideoRotation(0); });
+    connect(optionsVideoRotate90, &QAction::triggered, this, [=]() { moviePlayer->setVideoRotation(90); });
+    connect(optionsVideoRotate180, &QAction::triggered, this, [=]() { moviePlayer->setVideoRotation(180); });
+    connect(optionsVideoRotate270, &QAction::triggered, this, [=]() { moviePlayer->setVideoRotation(270); });
+    // The actions must be added to the submenu explicitly. Membership in the QActionGroup
+    // and the QObject parenthood of the menu are not enough to make them visible.
+    videoSubmenu->addAction(optionsVideoRotate0);
+    videoSubmenu->addAction(optionsVideoRotate90);
+    videoSubmenu->addAction(optionsVideoRotate180);
+    videoSubmenu->addAction(optionsVideoRotate270);
+    videoSubmenu->addSeparator();
+    // Deinterlace.
+    optionsDeinterlace = new QAction(tr("Deinterlace"), videoSubmenu);
+    optionsDeinterlace->setCheckable(true);
+    optionsDeinterlace->setChecked(false);
+    connect(optionsDeinterlace, &QAction::toggled, moviePlayer, &xMoviePlayer::setDeinterlace);
+    videoSubmenu->addAction(optionsDeinterlace);
+    // Zoom and pan dialog. The action opens the dialog, which is closed by the user separately.
+    // Avoid "&" in the label, it would be interpreted as a mnemonic marker.
+    auto videoAdjustAction = new QAction(tr("Zoom and Pan..."), videoSubmenu);
+    connect(videoAdjustAction, &QAction::triggered, videoAdjustWidget, &QWidget::show);
+    videoSubmenu->addAction(videoAdjustAction);
+    // Keep the menu actions in sync with the movie player. The adjustments are reset for
+    // every new movie, so the menu has to follow the corresponding signals.
+    connect(moviePlayer, &xMoviePlayer::videoRotationChanged, this, [=](int degrees) {
+        optionsVideoRotate0->blockSignals(true);
+        optionsVideoRotate90->blockSignals(true);
+        optionsVideoRotate180->blockSignals(true);
+        optionsVideoRotate270->blockSignals(true);
+        optionsVideoRotate0->setChecked(degrees == 0);
+        optionsVideoRotate90->setChecked(degrees == 90);
+        optionsVideoRotate180->setChecked(degrees == 180);
+        optionsVideoRotate270->setChecked(degrees == 270);
+        optionsVideoRotate0->blockSignals(false);
+        optionsVideoRotate90->blockSignals(false);
+        optionsVideoRotate180->blockSignals(false);
+        optionsVideoRotate270->blockSignals(false);
+    });
+    connect(moviePlayer, &xMoviePlayer::deinterlaceChanged, this, [=](bool enabled) {
+        optionsDeinterlace->blockSignals(true);
+        optionsDeinterlace->setChecked(enabled);
+        optionsDeinterlace->blockSignals(false);
+    });
+    // The reset handler re-syncs the zoom and pan sliders itself.
+    connect(moviePlayer, &xMoviePlayer::videoAdjustmentsReset, videoAdjustWidget,
+            &xPlayerVideoAdjustWidget::resetAdjustments);
+    // Write the slider values through to the movie player.
+    connect(videoAdjustWidget, &xPlayerVideoAdjustWidget::zoomChanged, this, [=](int zoom) {
+        moviePlayer->setVideoZoom(zoom / 10.0);
+    });
+    connect(videoAdjustWidget, &xPlayerVideoAdjustWidget::panChanged, this, [=](int panX, int panY) {
+        moviePlayer->setVideoPan(panX / 100.0, panY / 100.0);
+    });
     // Compose menu.
     optionsMenu->addAction(optionsAutoplayNext);
     optionsMenu->addSeparator();
     optionsMenu->addMenu(aspectRatioSubmenu);
+    optionsMenu->addMenu(videoSubmenu);
     optionsMenuButton->setMenu(optionsMenu);
 }
 
@@ -207,6 +277,8 @@ void xPlayerMovieWidget::currentMovie(const std::filesystem::path& path, const Q
 }
 
 void xPlayerMovieWidget::currentAudioChannels(const QStringList& audioChannels, const QStringList& audioCodecs) {
+    // Repopulating the combo box must not select a track while the list is changing.
+    const QSignalBlocker blocker(audioChannelBox);
     if (updateComboBoxEntries(audioChannelBox, audioChannels)) {
         if (audioChannels.count() == audioCodecs.count()) {
             for (auto codec = 0; codec < audioCodecs.count(); ++codec) {

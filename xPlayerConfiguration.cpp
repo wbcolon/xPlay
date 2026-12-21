@@ -144,7 +144,7 @@ void xPlayerConfiguration::setMusicLibraryExtensions(const QString& extensions) 
     if (extensions != getMusicLibraryExtensions()) {
         settings->setValue(xPlayerConfiguration_MusicLibraryExtensions, extensions);
         settings->sync();
-        emit updatedMovieLibraryExtensions();
+        emit updatedMusicLibraryExtensions();
     }
 }
 
@@ -288,7 +288,7 @@ void xPlayerConfiguration::setMovieViewFilters(bool visible) {
 }
 
 void xPlayerConfiguration::setStreamingSites(const QList<std::pair<QString,QUrl>>& sites) {
-    if ((sites != getStreamingSites()) || (sites == xPlayerConfiguration_StreamingDefaultSites)) {
+    if (sites != getStreamingSites()) {
         QString nameUrlString;
         if (!sites.isEmpty()) {
             nameUrlString = QString("(%1) - %2").arg(sites.at(0).first, sites.at(0).second.toString());
@@ -531,6 +531,7 @@ void xPlayerConfiguration::setVisualizationPresetPath(const QString& path) {
     if (path != getVisualizationPresetPath()) {
         settings->setValue(xPlayerConfiguration_VisualizationPresetPath, path);
         settings->sync();
+        emit updatedVisualizationPresetPath();
     }
 }
 
@@ -538,6 +539,7 @@ void xPlayerConfiguration::setVisualizationPreset(const QString& preset) {
     if (preset != getVisualizationPreset()) {
         settings->setValue(xPlayerConfiguration_VisualizationPreset, preset);
         settings->sync();
+        emit updatedVisualizationPreset();
     }
 }
 
@@ -759,4 +761,8 @@ void xPlayerConfiguration::updatedConfiguration() {
     emit updatedDatabaseMoviePlayed();
     emit updatedWebsiteZoomFactor();
     emit updatedWebsiteUserAgent();
+    emit updatedRotelWidget();
+    emit updatedDatabaseDirectory();
+    emit updatedVisualizationPresetPath();
+    emit updatedVisualizationPreset();
 }

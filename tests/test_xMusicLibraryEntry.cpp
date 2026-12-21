@@ -19,6 +19,9 @@
 
 #include <filesystem>
 
+#include <QFile>
+#include <QTemporaryDir>
+
 void test_xMusicLibraryEntry::testSimpleAccessFunctions() {
     xMusicLibraryAlbumEntry albumEntry("album", QUrl(), nullptr);
     QVERIFY(albumEntry.getAlbumName() == QString("album"));
@@ -34,5 +37,29 @@ void test_xMusicLibraryEntry::testAccessFunctions() {
     QVERIFY(albumEntry.getUrl() == QUrl::fromLocalFile("../tests/input/musiclibrary/ac-dc/back in black [hd]"));
     QVERIFY(albumEntry.getLastWritten() >= artistEntry.getLastWritten());
     QVERIFY(artistEntry < albumEntry);
+}
+
+void test_xMusicLibraryEntry::testRenameRejectsExistingDestination() {
+    QTemporaryDir tempDir;
+    QVERIFY(tempDir.isValid());
+    const auto oldPath = tempDir.filePath("old");
+    const auto newPath = tempDir.filePath("new");
+    auto writeFile = [](const QString& path, const QByteArray& contents) {
+        QFile file(path);
+        return file.open(QIODevice::WriteOnly) && (file.write(contents) == contents.size());
+    };
+    auto readFile = [](const QString& path) {
+        QFile file(path);
+        return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+    };
+    QVERIFY(writeFile(oldPath, "old"));
+    QVERIFY(writeFile(newPath, "new"));
+
+    xMusicLibraryArtistEntry artistEntry("artist", QUrl::fromLocalFile(tempDir.path()), nullptr);
+    xMusicLibraryAlbumEntry albumEntry("old", QUrl::fromLocalFile(oldPath), &artistEntry);
+    QVERIFY(!albumEntry.rename("new"));
+    QCOMPARE(albumEntry.getName(), QString("old"));
+    QCOMPARE(readFile(oldPath), QByteArray("old"));
+    QCOMPARE(readFile(newPath), QByteArray("new"));
 }
 

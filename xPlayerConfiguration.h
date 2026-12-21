@@ -677,6 +677,14 @@ signals:
      * Signal an update of the website user agent.
      */
     void updatedWebsiteUserAgent();
+    /**
+     * Signal an update of the projectM preset directory.
+     */
+    void updatedVisualizationPresetPath();
+    /**
+     * Signal an update of the currently selected projectM preset.
+     */
+    void updatedVisualizationPreset();
 
 private:
     xPlayerConfiguration();

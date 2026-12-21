@@ -21,4 +21,5 @@ class test_xMusicLibraryEntry: public QObject {
 private slots:
     void testSimpleAccessFunctions();
     void testAccessFunctions();
+    void testRenameRejectsExistingDestination();
 };

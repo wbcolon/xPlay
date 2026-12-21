@@ -27,4 +27,5 @@ private slots:
     void testScanHDFlacFile();
     void testScanWavpackFile();
     void testScanMP3File();
+    void testScanMismatchedProperties();
 };

@@ -19,10 +19,12 @@
 #include "xPlayerSliderWidget.h"
 #include "xPlayerControlButtonWidget.h"
 #include "xPlayerRotelWidget.h"
+#include "xPlayerVideoAdjustWidget.h"
 
 #include <QComboBox>
 #include <QPushButton>
 #include <QLabel>
+#include <QAction>
 
 class xPlayerMovieWidget:public QWidget {
     Q_OBJECT
@@ -121,6 +123,12 @@ private:
     QLabel* movieLabel;
     QPushButton* optionsMenuButton;
     QAction* optionsAudioCompression;
+    QAction* optionsVideoRotate0;
+    QAction* optionsVideoRotate90;
+    QAction* optionsVideoRotate180;
+    QAction* optionsVideoRotate270;
+    QAction* optionsDeinterlace;
+    xPlayerVideoAdjustWidget* videoAdjustWidget;
     xPlayerSliderWidget* sliderWidget;
     xMoviePlayer* moviePlayer;
     xMoviePlayer::State moviePlayerState;

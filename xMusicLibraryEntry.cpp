@@ -97,6 +97,12 @@ bool xMusicLibraryEntry::rename(const QString& newEntryName) {
         auto entryParentPath = entryPath.parent_path();
         auto oldEntryPath = entryParentPath / entryName.toStdString();
         auto newEntryPath = entryParentPath / newEntryName.toStdString();
+        // Never overwrite an existing destination.
+        if (std::filesystem::exists(newEntryPath)) {
+            qCritical() << "Unable to rename music library entry: " << entryName
+                        << ", destination already exists: " << newEntryName;
+            return false;
+        }
         // Rename
         std::filesystem::rename(oldEntryPath, newEntryPath);
         // Update the entry name, path and last time written

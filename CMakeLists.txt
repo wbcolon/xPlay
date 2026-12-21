@@ -155,6 +155,7 @@ set(xPlay_sources
         xPlayerVolumeWidget.cpp
         xPlayerSliderWidget.cpp
         xPlayerBalanceWidget.cpp
+        xPlayerVideoAdjustWidget.cpp
         xPlayerControlButtonWidget.cpp
         xPlayerPulseAudioControls.cpp
         xPlayerBluOSControl.cpp

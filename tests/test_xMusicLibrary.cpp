@@ -20,6 +20,9 @@
 
 #include <QtTest/QSignalSpy>
 #include <QMetaType>
+#include <QDir>
+#include <QFile>
+#include <QTemporaryDir>
 
 #include <vector>
 #include <list>
@@ -753,4 +756,78 @@ void test_xMusicLibrary::testScannedTracks() {
     }
     trackNames.sort();
     QVERIFY(trackNames == expectedTrackNames);
+}
+
+void test_xMusicLibrary::testUnknownEntries() {
+    xMusicLibrary library;
+    QSignalSpy finishedSpy(&library, &xMusicLibrary::scanningFinished);
+    library.setUrl(QUrl::fromLocalFile("../tests/input/musiclibrary"), true);
+    QVERIFY(finishedSpy.wait());
+
+    using Entries = std::list<std::tuple<QString, QString, QString>>;
+    Entries unknownEntries;
+    auto connection = QObject::connect(&library, &xMusicLibrary::scannedUnknownEntries, this,
+                                       [&unknownEntries](const Entries& entries) {
+                                           unknownEntries = entries;
+                                       }, Qt::DirectConnection);
+    const Entries inputEntries {
+            std::make_tuple(QString("missing artist"), QString("missing album"), QString("missing track"))
+    };
+    library.scanForUnknownEntries(inputEntries);
+    QObject::disconnect(connection);
+
+    QVERIFY(unknownEntries.size() == 1);
+    const auto& [artist, album, track] = unknownEntries.front();
+    QCOMPARE(artist, QString("missing artist"));
+    QCOMPARE(album, QString("missing album"));
+    QCOMPARE(track, QString("missing track"));
+}
+
+void test_xMusicLibrary::testCompareTrackDifferences() {
+    QTemporaryDir tempDir;
+    QVERIFY(tempDir.isValid());
+    auto createLibrary = [](const QString& path, const QStringList& trackNames) {
+        const auto albumPath = path + "/artist/album";
+        if (!QDir().mkpath(albumPath)) {
+            return false;
+        }
+        for (const auto& trackName : trackNames) {
+            QFile file(albumPath + "/" + trackName);
+            if (!file.open(QIODevice::WriteOnly) || (file.write("track", 5) != 5)) {
+                return false;
+            }
+        }
+        return true;
+    };
+    const auto currentPath = tempDir.filePath("current");
+    const auto otherPath = tempDir.filePath("other");
+    QVERIFY(createLibrary(currentPath, QStringList{ "01 common.flac", "02 current.flac" }));
+    QVERIFY(createLibrary(otherPath, QStringList{ "01 common.flac", "03 other.flac" }));
+
+    xMusicLibrary currentLibrary;
+    QSignalSpy currentFinished(&currentLibrary, &xMusicLibrary::scanningFinished);
+    currentLibrary.setUrl(QUrl::fromLocalFile(currentPath), true);
+    QVERIFY(currentFinished.wait());
+    xMusicLibrary otherLibrary;
+    QSignalSpy otherFinished(&otherLibrary, &xMusicLibrary::scanningFinished);
+    otherLibrary.setUrl(QUrl::fromLocalFile(otherPath), true);
+    QVERIFY(otherFinished.wait());
+
+    QStringList missingArtists, additionalArtists;
+    std::map<QString, QStringList> missingAlbums, additionalAlbums;
+    std::list<xMusicLibraryTrackEntry*> missingTracks, additionalTracks;
+    std::pair<std::list<xMusicLibraryTrackEntry*>, std::list<xMusicLibraryTrackEntry*>> differentTracks;
+    currentLibrary.compare(&otherLibrary, missingArtists, additionalArtists, missingAlbums, additionalAlbums,
+                           missingTracks, additionalTracks, differentTracks);
+
+    QVERIFY(missingArtists.isEmpty());
+    QVERIFY(additionalArtists.isEmpty());
+    QVERIFY(missingAlbums.empty());
+    QVERIFY(additionalAlbums.empty());
+    QVERIFY(missingTracks.size() == 1);
+    QVERIFY(additionalTracks.size() == 1);
+    QCOMPARE(missingTracks.front()->getTrackName(), QString("02 current.flac"));
+    QCOMPARE(additionalTracks.front()->getTrackName(), QString("03 other.flac"));
+    QVERIFY(differentTracks.first.empty());
+    QVERIFY(differentTracks.second.empty());
 }

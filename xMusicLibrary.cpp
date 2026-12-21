@@ -372,8 +372,8 @@ void xMusicLibrary::scanForUnknownEntries(const std::list<std::tuple<QString, QS
                                              });
         // If we do not find the track then we append the entry to the unknown list.
         if (currentTracksPos == currentTracks.end()) {
-            unknownDatabaseEntries.emplace_back(entryAlbum, entryArtist, entryTrack);
-            qDebug() << "Unknown entry found: " << entryAlbum << "," << entryArtist << "," << entryTrack;
+            unknownDatabaseEntries.emplace_back(entryArtist, entryAlbum, entryTrack);
+            qDebug() << "Unknown entry found: " << entryArtist << "," << entryAlbum << "," << entryTrack;
         }
     }
     // Send the results.
@@ -629,7 +629,7 @@ void xMusicLibrary::listDifference(const std::vector<xMusicLibraryTrackEntry*>& 
     }
     for (const auto& bEntry : b) {
         bool found = false;
-        for (const auto& aEntry : b) {
+        for (const auto& aEntry : a) {
             if (bEntry->equal(aEntry, false)) {
                 found = true;
                 break;

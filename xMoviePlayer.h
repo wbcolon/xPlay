@@ -20,6 +20,7 @@
 
 #include <QOpenGLWidget>
 #include <QOpenGLFunctions>
+#include <QList>
 #include <QStringList>
 #include <QVector>
 #include <filesystem>
@@ -27,6 +28,7 @@
 struct mpv_handle;
 struct mpv_render_context;
 struct mpv_event;
+struct mpv_node;
 
 class xMoviePlayer:public QOpenGLWidget, protected QOpenGLFunctions {
     Q_OBJECT
@@ -54,6 +56,13 @@ public:
         RatioKeep,
         RatioIgnore,
         RatioExpanding,
+    };
+
+    enum VideoRotation {
+        Rotation0 = 0,
+        Rotation90 = 90,
+        Rotation180 = 180,
+        Rotation270 = 270,
     };
 
     explicit xMoviePlayer(QWidget* parent=nullptr);
@@ -149,6 +158,20 @@ signals:
      * Signal a toggle in between enable/disable of the full screen mode.
      */
     void fullWindowMode(bool enabled);
+    /**
+     * Signal the rotation of the video.
+     *
+     * @param degrees the rotation in degrees.
+     */
+    void videoRotationChanged(int degrees);
+    /**
+     * Signal a toggle in between enable/disable of the deinterlace mode.
+     */
+    void deinterlaceChanged(bool enabled);
+    /**
+     * Signal that the video adjustments have been reset.
+     */
+    void videoAdjustmentsReset();
     /**
      * Signal the name of the currently played movie.
      *
@@ -271,6 +294,35 @@ public slots:
      * @param index the index of the subtitle.
      */
     void selectSubtitle(int index);
+    /**
+     * Rotate the video of the current movie.
+     *
+     * @param degrees the rotation in degrees (one of 0, 90, 180, 270).
+     */
+    void setVideoRotation(int degrees);
+    /**
+     * Set the zoom of the video of the current movie.
+     *
+     * @param zoom the zoom (0 is the default size, positive values zoom in).
+     */
+    void setVideoZoom(double zoom);
+    /**
+     * Set the pan of the video of the current movie.
+     *
+     * @param panX the pan for x (in between -1 and 1).
+     * @param panY the pan for y (in between -1 and 1).
+     */
+    void setVideoPan(double panX, double panY);
+    /**
+     * Set the deinterlace mode for the current movie.
+     *
+     * @param enabled enable deinterlacing if true, disable otherwise.
+     */
+    void setDeinterlace(bool enabled);
+    /**
+     * Reset the video adjustments (rotation, zoom, pan and deinterlace) to their defaults.
+     */
+    void resetVideoAdjustments();
 
 private slots:
     /**
@@ -374,10 +426,23 @@ private:
      * @param event the event as retrieved from the libmpv event queue.
      */
     void handleMpvEvent(mpv_event* event);
+    struct MovieTrack {
+        QString type;
+        QString language;
+        QString title;
+        QString codec;
+        qint64 id = 0;
+    };
     /**
-     * Read the track list of the current movie and update audio channels and subtitles.
+     * Request the track list of the current movie asynchronously.
      */
     void updatedTracks();
+    /**
+     * Update audio channels and subtitles from an asynchronous track-list reply.
+     *
+     * @param tracks the track list node, or nullptr if unavailable.
+     */
+    void updateTracks(const mpv_node* tracks);
     /**
      * Transfer the currently selected aspect ratio to libmpv.
      */
@@ -402,29 +467,6 @@ private:
      * @param value the new value of the property.
      */
     void mpvSetFlag(const char* name, bool value);
-    /**
-     * Read a libmpv property as string.
-     *
-     * @param name the name of the property.
-     * @return the value of the property or an empty string if unavailable.
-     */
-    [[nodiscard]] QString mpvStringProperty(const QString& name) const;
-    /**
-     * Read a libmpv property as integer.
-     *
-     * @param name the name of the property.
-     * @param defaultValue the value returned if the property is unavailable.
-     * @return the value of the property or defaultValue if unavailable.
-     */
-    [[nodiscard]] qint64 mpvIntProperty(const QString& name, qint64 defaultValue=0) const;
-    /**
-     * Read a libmpv property as boolean.
-     *
-     * @param name the name of the property.
-     * @param defaultValue the value returned if the property is unavailable.
-     * @return the value of the property or defaultValue if unavailable.
-     */
-    [[nodiscard]] bool mpvFlagProperty(const char* name, bool defaultValue=false) const;
 
     xPlayerPulseAudioControls* pulseAudioControls;
     mpv_handle* moviePlayer;
@@ -432,11 +474,15 @@ private:
     xMoviePlayer::State moviePlayerState;
     QList<qint64> subtitleTrackIds;
     QList<qint64> audioChannelTrackIds;
+    QList<MovieTrack> movieTracks;
     QList<xMovieLibraryEntry*> movieQueue;
     qint64 movieMediaLength;
     QVector<qint64> movieMediaChapterBegin;
     int movieMediaChapter;
     xMoviePlayer::AspectRatio movieMediaAspectRatio;
+    xMoviePlayer::VideoRotation movieMediaVideoRotation;
+    bool movieMediaDeinterlace;
+    bool movieMediaMuted;
     bool movieMediaFullWindow;
     qint64 movieMediaPosition;
     qint64 movieCurrentPosition;
@@ -452,6 +498,8 @@ private:
     QString movieCurrentDirectory;
     QString movieDefaultAudioLanguage;
     QString movieDefaultSubtitleLanguage;
+    // Incremented for each track-list request so stale replies can be ignored.
+    quint64 movieTrackRequest = 0;
 };
 
 Q_DECLARE_METATYPE(std::filesystem::path)

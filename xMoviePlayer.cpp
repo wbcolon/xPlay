@@ -35,6 +35,13 @@ constexpr uint64_t MovieCommandReply = 1;
 // Observe IDs for the properties we are interested in.
 constexpr uint64_t MoviePropertyTimePos = 1;
 constexpr uint64_t MoviePropertyDuration = 2;
+// Reply IDs for one-shot asynchronous property requests.
+constexpr uint64_t MoviePropertyMpvVersion = 3;
+constexpr uint64_t MoviePropertyFfmpegVersion = 4;
+constexpr uint64_t MoviePropertyMute = 5;
+// Reply ID for asynchronous audio-track selection.
+constexpr uint64_t MoviePropertySetAudioChannel = 6;
+constexpr uint64_t MoviePropertyTrackRequestBase = 1000;
 
 /**
  * Resolve an OpenGL entry point for libmpv out of the widget's OpenGL context.
@@ -68,6 +75,20 @@ void moviePlayerRenderUpdate(void* context) {
 qint64 moviePlayerToMilliseconds(double seconds) {
     return static_cast<qint64>(std::llround(seconds * 1000.0));
 }
+
+/**
+ * Queue an asynchronous property request and report submission failures.
+ */
+int requestMpvProperty(mpv_handle* moviePlayer, uint64_t replyUserdata, const char* name, mpv_format format) {
+    if (moviePlayer == nullptr) {
+        return -1;
+    }
+    const auto result = mpv_get_property_async(moviePlayer, replyUserdata, name, format);
+    if (result < 0) {
+        qCritical() << "xMoviePlayer: unable to request property " << name << ": " << mpv_error_string(result);
+    }
+    return result;
+}
 }
 
 std::list<std::pair<QString,xMoviePlayer::AspectRatio>> xMoviePlayer::supportedAspectRatio() {
@@ -86,6 +107,9 @@ xMoviePlayer::xMoviePlayer(QWidget *parent):
         movieMediaLength(0),
         movieMediaChapter(0),
         movieMediaAspectRatio(xMoviePlayer::RatioKeep),
+        movieMediaVideoRotation(xMoviePlayer::Rotation0),
+        movieMediaDeinterlace(false),
+        movieMediaMuted(false),
         movieMediaFullWindow(false),
         movieMediaPosition(0),
         movieCurrentPosition(0),
@@ -147,9 +171,13 @@ xMoviePlayer::xMoviePlayer(QWidget *parent):
     mpv_observe_property(moviePlayer, MoviePropertyDuration, "duration", MPV_FORMAT_DOUBLE);
     // Route the diagnostics of libmpv into the log of xPlay.
     mpv_request_log_messages(moviePlayer, "info");
-    qDebug() << "xMoviePlayer: using " << mpvStringProperty("mpv-version")
-             << " with " << mpvStringProperty("ffmpeg-version");
     mpv_set_wakeup_callback(moviePlayer, moviePlayerWakeup, this);
+    // Property reads are asynchronous; their replies are handled in handleMpvEvent().
+    requestMpvProperty(moviePlayer, MoviePropertyMpvVersion, "mpv-version", MPV_FORMAT_STRING);
+    requestMpvProperty(moviePlayer, MoviePropertyFfmpegVersion, "ffmpeg-version", MPV_FORMAT_STRING);
+    // Keep the cached mute state synchronized with changes made outside this class.
+    mpv_observe_property(moviePlayer, MoviePropertyMute, "mute", MPV_FORMAT_FLAG);
+    requestMpvProperty(moviePlayer, MoviePropertyMute, "mute", MPV_FORMAT_FLAG);
     applyAspectRatio();
 
     // Connect to configuration.
@@ -165,6 +193,13 @@ xMoviePlayer::xMoviePlayer(QWidget *parent):
 }
 
 xMoviePlayer::~xMoviePlayer() noexcept {
+    // QOpenGLWidget destroys its context from the base destructor, after this
+    // destructor body has run. Disconnect before that signal can be delivered
+    // to a partially destructed xMoviePlayer object.
+    if (context() != nullptr) {
+        disconnect(context(), &QOpenGLContext::aboutToBeDestroyed, this,
+            &xMoviePlayer::releaseRenderContext);
+    }
     if (moviePlayer != nullptr) {
         mpv_set_wakeup_callback(moviePlayer, nullptr, nullptr);
     }
@@ -272,12 +307,13 @@ bool xMoviePlayer::getFullWindowMode() const {
 
 void xMoviePlayer::setMuted(bool mute) {
     // Mute/unmute the stream and the pulseaudio sink
+    movieMediaMuted = mute;
     queueMpvSetFlag("mute", mute);
     pulseAudioControls->setMuted(mute);
 }
 
 bool xMoviePlayer::isMuted() const {
-    return mpvFlagProperty("mute");
+    return movieMediaMuted;
 }
 
 void xMoviePlayer::setVolume(int vol) {
@@ -382,6 +418,8 @@ void xMoviePlayer::setMovie(xMovieLibraryEntry* movieEntry) {
     movieCurrentPlayed = 0;
     movieCurrentSkip = false;
     moviePlayedRecorded = false;
+    // The video adjustments apply to the current movie only.
+    resetVideoAdjustments();
     // Update current.
     movieCurrentName = movieEntry->getMovieName();
     movieCurrentTag = movieEntry->getTagName();
@@ -441,31 +479,102 @@ void xMoviePlayer::applyAspectRatio() {
 void xMoviePlayer::updatedTracks() {
     audioChannelTrackIds.clear();
     subtitleTrackIds.clear();
+    if (moviePlayer == nullptr) {
+        updateTracks(nullptr);
+        return;
+    }
+    // A new request invalidates replies belonging to an earlier movie.
+    const auto replyId = MoviePropertyTrackRequestBase + ++movieTrackRequest;
+    const auto result = requestMpvProperty(moviePlayer, replyId, "track-list", MPV_FORMAT_NODE);
+    if (result < 0) {
+        updateTracks(nullptr);
+    }
+}
+
+void xMoviePlayer::updateTracks(const mpv_node* tracks) {
+    movieTracks.clear();
+    const auto nodeString = [](const mpv_node* node) {
+        if ((node->format == MPV_FORMAT_STRING) && (node->u.string != nullptr)) {
+            return QString::fromUtf8(node->u.string);
+        }
+        return QString();
+    };
+    const auto nodeInteger = [](const mpv_node* node) {
+        if (node->format == MPV_FORMAT_INT64) {
+            return static_cast<qint64>(node->u.int64);
+        }
+        if (node->format == MPV_FORMAT_DOUBLE) {
+            return static_cast<qint64>(node->u.double_);
+        }
+        return static_cast<qint64>(0);
+    };
+
+    if (tracks != nullptr) {
+        const auto validNode = tracks->format == MPV_FORMAT_NODE_ARRAY;
+        if (validNode && (tracks->u.list != nullptr)) {
+            const auto list = tracks->u.list;
+            if ((list->num > 0) && (list->values != nullptr)) {
+                movieTracks.reserve(list->num);
+                for (int index = 0; index < list->num; ++index) {
+                    const auto trackNode = &list->values[index];
+                    if ((trackNode->format != MPV_FORMAT_NODE_MAP) ||
+                        (trackNode->u.list == nullptr) || (trackNode->u.list->num <= 0) ||
+                        (trackNode->u.list->values == nullptr) || (trackNode->u.list->keys == nullptr)) {
+                        continue;
+                    }
+                    MovieTrack track;
+                    const auto fields = trackNode->u.list;
+                    for (int field = 0; field < fields->num; ++field) {
+                        const auto key = fields->keys[field];
+                        if (key == nullptr) {
+                            continue;
+                        }
+                        const auto fieldName = QString::fromUtf8(key);
+                        const auto value = &fields->values[field];
+                        if (fieldName == "type") {
+                            track.type = nodeString(value);
+                        } else if (fieldName == "lang") {
+                            track.language = nodeString(value);
+                        } else if (fieldName == "title") {
+                            track.title = nodeString(value);
+                        } else if (fieldName == "codec") {
+                            track.codec = nodeString(value);
+                        } else if (fieldName == "id") {
+                            track.id = nodeInteger(value);
+                        }
+                    }
+                    movieTracks.push_back(track);
+                }
+            }
+        } else {
+            qWarning() << "xMoviePlayer: unexpected track-list format: " << tracks->format;
+        }
+    }
+    // The event owns the node; its memory is released by the next mpv_wait_event() call.
     availableAudioChannels();
     availableSubtitles();
 }
 
 void xMoviePlayer::availableAudioChannels() {
+    audioChannelTrackIds.clear();
     QStringList audioChannels;
-    // Process audio channels
-    auto tracks = mpvIntProperty("track-list/count");
-    for (qint64 track = 0; track < tracks; ++track) {
-        if (mpvStringProperty(QString("track-list/%1/type").arg(track)) != "audio") {
+    // Process the tracks copied from the asynchronous track-list reply.
+    for (const auto& track : movieTracks) {
+        if (track.type != "audio") {
             continue;
         }
-        auto audioChannelDescription = mpvStringProperty(QString("track-list/%1/lang").arg(track));
+        auto audioChannelDescription = track.language;
         if (audioChannelDescription.isEmpty()) {
-            audioChannelDescription = mpvStringProperty(QString("track-list/%1/title").arg(track));
+            audioChannelDescription = track.title;
         }
         if (audioChannelDescription.isEmpty()) {
             audioChannelDescription = "Unknown";
         }
-        auto audioCodec = mpvStringProperty(QString("track-list/%1/codec").arg(track));
-        if (!audioCodec.isEmpty()) {
-            audioChannelDescription.append(QString(" (%1)").arg(audioCodec));
+        if (!track.codec.isEmpty()) {
+            audioChannelDescription.append(QString(" (%1)").arg(track.codec));
         }
         qDebug() << "Audio channel:" << audioChannelDescription;
-        audioChannelTrackIds.push_back(mpvIntProperty(QString("track-list/%1/id").arg(track)));
+        audioChannelTrackIds.push_back(track.id);
         audioChannels.push_back(audioChannelDescription);
     }
     // Determine default audio track.
@@ -487,22 +596,22 @@ void xMoviePlayer::availableAudioChannels() {
 }
 
 void xMoviePlayer::availableSubtitles() {
+    subtitleTrackIds.clear();
     QStringList subtitles;
-    // Process subtitles.
-    auto tracks = mpvIntProperty("track-list/count");
-    for (qint64 track = 0; track < tracks; ++track) {
-        if (mpvStringProperty(QString("track-list/%1/type").arg(track)) != "sub") {
+    // Process subtitles from the asynchronous track-list reply.
+    for (const auto& track : movieTracks) {
+        if (track.type != "sub") {
             continue;
         }
-        auto subtitleDescription = mpvStringProperty(QString("track-list/%1/lang").arg(track));
+        auto subtitleDescription = track.language;
         if (subtitleDescription.isEmpty()) {
-            subtitleDescription = mpvStringProperty(QString("track-list/%1/title").arg(track));
+            subtitleDescription = track.title;
         }
         if (subtitleDescription.isEmpty()) {
             subtitleDescription = "Unknown";
         }
         qDebug() << "Subtitle:" << subtitleDescription;
-        subtitleTrackIds.push_back(mpvIntProperty(QString("track-list/%1/id").arg(track)));
+        subtitleTrackIds.push_back(track.id);
         subtitles.push_back(subtitleDescription);
     }
     if (!subtitles.isEmpty()) {
@@ -537,7 +646,18 @@ void xMoviePlayer::availableChapters(int chapters) {
 void xMoviePlayer::selectAudioChannel(int index) {
     if ((index >= 0) && (index < audioChannelTrackIds.size())) {
         qDebug() << "xMovie: selectAudioChannel:: " << index;
-        mpvSetProperty("aid", QString::number(audioChannelTrackIds[index]));
+        if (moviePlayer == nullptr) {
+            return;
+        }
+        // Do not synchronously set a property while handling a libmpv event.
+        auto value = QString::number(audioChannelTrackIds[index]).toUtf8();
+        char *valuePtr = value.data();
+        const auto result = mpv_set_property_async(moviePlayer, MoviePropertySetAudioChannel,
+                                                   "aid", MPV_FORMAT_STRING, &valuePtr);
+        if (result < 0) {
+            qCritical() << "xMoviePlayer: unable to select audio channel asynchronously: "
+                        << mpv_error_string(result);
+        }
     }
 }
 
@@ -560,6 +680,49 @@ void xMoviePlayer::selectSubtitle(int index) {
         updateVideoFrame();
         doneCurrent();
     }
+}
+
+void xMoviePlayer::setVideoRotation(int degrees) {
+    if ((degrees != 0) && (degrees != 90) && (degrees != 180) && (degrees != 270)) {
+        qWarning() << "xMoviePlayer: setVideoRotation: illegal rotation: " << degrees;
+        return;
+    }
+    movieMediaVideoRotation = static_cast<xMoviePlayer::VideoRotation>(degrees);
+    queueMpvSetProperty("video-rotate", QString::number(degrees));
+    emit videoRotationChanged(degrees);
+}
+
+void xMoviePlayer::setVideoZoom(double zoom) {
+    // libmpv accepts a zoom in between -1.0 (shrink to fit) and 8.0.
+    zoom = std::clamp(zoom, -1.0, 8.0);
+    queueMpvSetProperty("video-zoom", QString::number(zoom, 'f', 3));
+}
+
+void xMoviePlayer::setVideoPan(double panX, double panY) {
+    // libmpv accepts a pan in between -1.0 and 1.0.
+    panX = std::clamp(panX, -1.0, 1.0);
+    panY = std::clamp(panY, -1.0, 1.0);
+    queueMpvSetProperty("video-pan-x", QString::number(panX, 'f', 3));
+    queueMpvSetProperty("video-pan-y", QString::number(panY, 'f', 3));
+}
+
+void xMoviePlayer::setDeinterlace(bool enabled) {
+    if (movieMediaDeinterlace != enabled) {
+        movieMediaDeinterlace = enabled;
+        queueMpvSetFlag("deinterlace", enabled);
+        emit deinterlaceChanged(enabled);
+    }
+}
+
+void xMoviePlayer::resetVideoAdjustments() {
+    movieMediaVideoRotation = xMoviePlayer::Rotation0;
+    queueMpvSetProperty("video-rotate", "0");
+    queueMpvSetProperty("video-zoom", "0");
+    queueMpvSetProperty("video-pan-x", "0");
+    queueMpvSetProperty("video-pan-y", "0");
+    setDeinterlace(false);
+    emit videoRotationChanged(static_cast<int>(movieMediaVideoRotation));
+    emit videoAdjustmentsReset();
 }
 
 void xMoviePlayer::updatedPosition(qint64 movieMediaPos) {
@@ -631,11 +794,70 @@ void xMoviePlayer::processMpvEvents() {
 
 void xMoviePlayer::handleMpvEvent(mpv_event* event) {
     switch (event->event_id) {
+        case MPV_EVENT_GET_PROPERTY_REPLY: {
+            const auto currentTrackRequest =
+                (event->reply_userdata >= MoviePropertyTrackRequestBase) &&
+                (event->reply_userdata == MoviePropertyTrackRequestBase + movieTrackRequest);
+            auto property = static_cast<mpv_event_property*>(event->data);
+            if (property == nullptr) {
+                qWarning() << "xMoviePlayer: property reply without data";
+                if (currentTrackRequest) {
+                    updateTracks(nullptr);
+                }
+                break;
+            }
+            if (event->error < 0) {
+                // Ignore errors from track requests superseded by a newer movie.
+                if (currentTrackRequest) {
+                    qWarning() << "xMoviePlayer: unable to read track list: "
+                               << mpv_error_string(event->error);
+                    updateTracks(nullptr);
+                } else if (event->reply_userdata < MoviePropertyTrackRequestBase) {
+                    qWarning() << "xMoviePlayer: property request failed: "
+                               << mpv_error_string(event->error);
+                }
+                break;
+            }
+            if ((event->reply_userdata == MoviePropertyMpvVersion) ||
+                (event->reply_userdata == MoviePropertyFfmpegVersion)) {
+                if ((property->format == MPV_FORMAT_STRING) && (property->data != nullptr)) {
+                    const auto value = *static_cast<char**>(property->data);
+                    if (event->reply_userdata == MoviePropertyMpvVersion) {
+                        qDebug() << "xMoviePlayer: using mpv version" << (value != nullptr ? value : "");
+                    } else {
+                        qDebug() << "xMoviePlayer: using ffmpeg version" << (value != nullptr ? value : "");
+                    }
+                }
+            } else if (event->reply_userdata == MoviePropertyMute) {
+                if ((property->format == MPV_FORMAT_FLAG) && (property->data != nullptr)) {
+                    movieMediaMuted = (*static_cast<int*>(property->data) != 0);
+                }
+            } else if (currentTrackRequest) {
+                const mpv_node* tracks = nullptr;
+                if ((property->format == MPV_FORMAT_NODE) && (property->data != nullptr)) {
+                    tracks = static_cast<const mpv_node*>(property->data);
+                } else {
+                    qWarning() << "xMoviePlayer: unexpected track-list reply format: "
+                               << property->format;
+                }
+                // The event owns the node; updateTracks copies all required values.
+                updateTracks(tracks);
+            }
+        } break;
         case MPV_EVENT_PROPERTY_CHANGE: {
             auto property = static_cast<mpv_event_property*>(event->data);
+            if (property == nullptr) {
+                break;
+            }
+            if (event->reply_userdata == MoviePropertyMute) {
+                if ((property->format == MPV_FORMAT_FLAG) && (property->data != nullptr)) {
+                    movieMediaMuted = (*static_cast<int*>(property->data) != 0);
+                }
+                break;
+            }
             // A property becomes unavailable (format MPV_FORMAT_NONE) while the player is idle.
             // Ignore those updates in order to retain the length and position of the current movie.
-            if (property->format != MPV_FORMAT_DOUBLE) {
+            if ((property->format != MPV_FORMAT_DOUBLE) || (property->data == nullptr)) {
                 break;
             }
             auto value = *static_cast<double*>(property->data);
@@ -683,6 +905,12 @@ void xMoviePlayer::handleMpvEvent(mpv_event* event) {
                 qWarning() << "xMoviePlayer: mpv [" << logMessage->prefix << "] " << logText;
             } else {
                 qDebug() << "xMoviePlayer: mpv [" << logMessage->prefix << "] " << logText;
+            }
+        } break;
+        case MPV_EVENT_SET_PROPERTY_REPLY: {
+            if ((event->reply_userdata == MoviePropertySetAudioChannel) && (event->error < 0)) {
+                qCritical() << "xMoviePlayer: audio channel selection failed: "
+                            << mpv_error_string(event->error);
             }
         } break;
         case MPV_EVENT_COMMAND_REPLY: {
@@ -822,41 +1050,6 @@ void xMoviePlayer::mpvSetFlag(const char* name, bool value) {
     if (result < 0) {
         qCritical() << "xMoviePlayer: unable to set property " << name << ": " << mpv_error_string(result);
     }
-}
-
-QString xMoviePlayer::mpvStringProperty(const QString& name) const {
-    if (moviePlayer == nullptr) {
-        return {};
-    }
-    char* value = nullptr;
-    if (mpv_get_property(moviePlayer, name.toUtf8().constData(), MPV_FORMAT_STRING, &value) < 0) {
-        return {};
-    }
-    auto property = QString::fromUtf8(value);
-    mpv_free(value);
-    return property;
-}
-
-qint64 xMoviePlayer::mpvIntProperty(const QString& name, qint64 defaultValue) const {
-    if (moviePlayer == nullptr) {
-        return defaultValue;
-    }
-    int64_t value = 0;
-    if (mpv_get_property(moviePlayer, name.toUtf8().constData(), MPV_FORMAT_INT64, &value) < 0) {
-        return defaultValue;
-    }
-    return static_cast<qint64>(value);
-}
-
-bool xMoviePlayer::mpvFlagProperty(const char* name, bool defaultValue) const {
-    if (moviePlayer == nullptr) {
-        return defaultValue;
-    }
-    int value = 0;
-    if (mpv_get_property(moviePlayer, name, MPV_FORMAT_FLAG, &value) < 0) {
-        return defaultValue;
-    }
-    return value != 0;
 }
 
 void xMoviePlayer::keyPressEvent(QKeyEvent *keyEvent) {

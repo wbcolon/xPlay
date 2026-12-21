@@ -18,6 +18,9 @@
 #include "xMusicLibraryAlbumEntry.h"
 #include "xMusicLibraryTrackEntry.h"
 
+#include <QFile>
+#include <QTemporaryDir>
+
 
 void test_xMusicLibraryTrackEntry::testAccessFunctions() {
     xMusicLibraryArtistEntry artistEntry("artist", QUrl::fromLocalFile("/tmp/artist"), nullptr);
@@ -84,5 +87,19 @@ void test_xMusicLibraryTrackEntry::testScanMP3File() {
     QVERIFY(trackEntry.getBitsPerSample() == 16);
     QVERIFY(trackEntry.getSampleRate() == 44100);
     QVERIFY(trackEntry.isScanned());
+}
+
+void test_xMusicLibraryTrackEntry::testScanMismatchedProperties() {
+    QTemporaryDir tempDir;
+    QVERIFY(tempDir.isValid());
+    const auto trackPath = tempDir.filePath("mismatched.flac");
+    QVERIFY(QFile::copy("../tests/input/test_file.mp3", trackPath));
+    xMusicLibraryTrackEntry trackEntry("01 mismatched.flac", QUrl::fromLocalFile(trackPath),
+                                       trackPath, -1, nullptr);
+    QVERIFY(trackEntry.getFileSize() != static_cast<std::uintmax_t>(-1));
+    // A mismatched extension must not cause a null format-specific properties dereference.
+    trackEntry.scan();
+    QCOMPARE(trackEntry.getTrackName(), QString("01 mismatched.flac"));
+    QVERIFY(trackEntry.getFileSize() != static_cast<std::uintmax_t>(-1));
 }
 
