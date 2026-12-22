@@ -138,14 +138,15 @@ else()
                 WORKING_DIRECTORY ${PROJECTM4_SOURCE_DIR}
                 OUTPUT_QUIET ERROR_QUIET)
     endif()
-    # Build projectM as part of this project. Only the C API and the core
-    # library are needed; installation, tests and optional UIs are disabled.
+    # Build projectM statically as part of this project. Only the C API and the
+    # core library are needed; installation, tests and optional UIs are disabled.
+    # This avoids a runtime dependency on a bundled shared library.
     set(ENABLE_INSTALL OFF CACHE BOOL "" FORCE)
     set(ENABLE_PLAYLIST OFF CACHE BOOL "" FORCE)
     set(ENABLE_SDL_UI OFF CACHE BOOL "" FORCE)
     set(ENABLE_CXX_INTERFACE OFF CACHE BOOL "" FORCE)
     set(BUILD_TESTING OFF CACHE BOOL "" FORCE)
-    set(BUILD_SHARED_LIBS ON CACHE BOOL "" FORCE)
+    set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
     add_subdirectory(${PROJECTM4_SOURCE_DIR} ${PROJECT_BINARY_DIR}/projectM-4 EXCLUDE_FROM_ALL)
     set(PROJECTM4_TARGET projectM)
 endif()

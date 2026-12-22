@@ -1,8 +1,9 @@
 # Changelog
 
-## 0.17.2 - 2026-12-22
+## Unreleased
 
 - Fixed the bundled projectM-4 build by using a pinned revision with the required version macros and custom FBO rendering API.
+- Built the bundled projectM-4 library statically to avoid a runtime dependency when no system installation is available.
 
 ## 0.17.1 - 2026-12-21
 
