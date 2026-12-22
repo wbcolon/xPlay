@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.17.2 - 2026-12-22
+
+- Fixed the bundled projectM-4 build by using a pinned revision with the required version macros and custom FBO rendering API.
+
 ## 0.17.1 - 2026-12-21
 
 - Refactored movie track-list and libmpv property handling to use asynchronous requests and replies.
