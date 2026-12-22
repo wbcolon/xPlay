@@ -1,12 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.17.1 - 2026-12-22
 
+- Cleanup tags.
 - Fixed the bundled projectM-4 build by using a pinned revision with the required version macros and custom FBO rendering API.
 - Built the bundled projectM-4 library statically to avoid a runtime dependency when no system installation is available.
-
-## 0.17.1 - 2026-12-21
-
 - Refactored movie track-list and libmpv property handling to use asynchronous requests and replies.
 - Prevented audio channel combo-box updates from re-entering track selection while libmpv events are processed.
 - Corrected the asynchronous libmpv string property argument used for audio channel selection.
