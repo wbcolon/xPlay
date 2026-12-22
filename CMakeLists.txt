@@ -81,16 +81,54 @@ else()
     message(STATUS "projectM 4 not found. Building the bundled source in third_party/projectM-4.")
     set(PROJECTM4_SOURCE_DIR ${PROJECT_SOURCE_DIR}/third_party/projectM-4)
     set(PROJECTM4_SOURCE_URL "https://github.com/projectM-visualizer/projectm.git")
-    # Pin the bundled projectM source to a release tag for reproducible builds.
-    set(PROJECTM4_SOURCE_TAG "v4.1.8")
+    # Pin the bundled projectM source to a master revision that provides the
+    # custom-FBO rendering API used by xPlay and generates version macros
+    # correctly when projectM is included as a subdirectory.
+    set(PROJECTM4_SOURCE_REVISION "666e06826a44817cf593e86b6a18e9b66394a566")
     if(NOT EXISTS ${PROJECTM4_SOURCE_DIR}/CMakeLists.txt)
-        message(STATUS "Cloning projectM source (${PROJECTM4_SOURCE_TAG}) from ${PROJECTM4_SOURCE_URL} ...")
+        message(STATUS "Cloning projectM source (${PROJECTM4_SOURCE_REVISION}) from ${PROJECTM4_SOURCE_URL} ...")
         execute_process(
-                COMMAND git clone --depth 1 --branch ${PROJECTM4_SOURCE_TAG} --recursive ${PROJECTM4_SOURCE_URL} ${PROJECTM4_SOURCE_DIR}
+                COMMAND git clone --no-checkout --depth 1 ${PROJECTM4_SOURCE_URL} ${PROJECTM4_SOURCE_DIR}
                 RESULT_VARIABLE PROJECTM4_CLONE_RESULT
                 OUTPUT_QUIET ERROR_QUIET)
         if(NOT PROJECTM4_CLONE_RESULT EQUAL 0)
             message(FATAL_ERROR "Failed to clone projectM source into ${PROJECTM4_SOURCE_DIR}. Please clone it manually.")
+        endif()
+    endif()
+    # Check out the pinned revision even when an older release clone already
+    # exists. Do not overwrite local changes in the dependency checkout.
+    execute_process(
+            COMMAND git -C ${PROJECTM4_SOURCE_DIR} rev-parse HEAD
+            RESULT_VARIABLE PROJECTM4_REVISION_RESULT
+            OUTPUT_VARIABLE PROJECTM4_CURRENT_REVISION
+            OUTPUT_STRIP_TRAILING_WHITESPACE
+            ERROR_QUIET)
+    if(NOT PROJECTM4_REVISION_RESULT EQUAL 0)
+        message(FATAL_ERROR "The projectM source directory is not a Git checkout: ${PROJECTM4_SOURCE_DIR}")
+    endif()
+    if(NOT PROJECTM4_CURRENT_REVISION STREQUAL PROJECTM4_SOURCE_REVISION)
+        execute_process(
+                COMMAND git -C ${PROJECTM4_SOURCE_DIR} diff --quiet
+                RESULT_VARIABLE PROJECTM4_DIFF_RESULT)
+        execute_process(
+                COMMAND git -C ${PROJECTM4_SOURCE_DIR} diff --cached --quiet
+                RESULT_VARIABLE PROJECTM4_CACHED_DIFF_RESULT)
+        if(NOT PROJECTM4_DIFF_RESULT EQUAL 0 OR NOT PROJECTM4_CACHED_DIFF_RESULT EQUAL 0)
+            message(FATAL_ERROR "The projectM source checkout has local changes; commit or stash them before updating it.")
+        endif()
+        execute_process(
+                COMMAND git -C ${PROJECTM4_SOURCE_DIR} fetch --depth 1 origin ${PROJECTM4_SOURCE_REVISION}
+                RESULT_VARIABLE PROJECTM4_FETCH_RESULT
+                OUTPUT_QUIET ERROR_QUIET)
+        if(NOT PROJECTM4_FETCH_RESULT EQUAL 0)
+            message(FATAL_ERROR "Failed to fetch the pinned projectM revision ${PROJECTM4_SOURCE_REVISION}.")
+        endif()
+        execute_process(
+                COMMAND git -C ${PROJECTM4_SOURCE_DIR} checkout --detach FETCH_HEAD
+                RESULT_VARIABLE PROJECTM4_CHECKOUT_RESULT
+                OUTPUT_QUIET ERROR_QUIET)
+        if(NOT PROJECTM4_CHECKOUT_RESULT EQUAL 0)
+            message(FATAL_ERROR "Failed to check out projectM revision ${PROJECTM4_SOURCE_REVISION}.")
         endif()
     endif()
     # Ensure the bundled submodules are checked out.
